@@ -1,0 +1,185 @@
+# -*- coding: utf-8 -*-
+"""
+Leitura ao vivo da partida pela API oficial do jogo (Live Client Data, porta 2999).
+Mostra só o que você já vê no TAB/tela de carregamento: runas, feitiços e itens.
+Com isso dá dicas de lane pelas runas do ADC/suporte deles e ajusta a build conforme o que eles compram.
+"""
+import json
+import re
+import ssl
+import unicodedata
+import urllib.request
+
+URL = "https://127.0.0.1:2999/liveclientdata/allgamedata"
+
+RUNAS_PADRAO = [
+    {"ids": [8005], "nomes": ["Press the Attack", "Pressione o Ataque"], "adc": "troca explosiva em 3 ataques: não aceite troca longa no começo da lane.", "sup": None},
+    {"ids": [8008], "nomes": ["Lethal Tempo", "Ritmo Fatal"], "adc": "fica forte em luta longa: troque curto e saia.", "sup": None},
+    {"ids": [8021], "nomes": ["Fleet Footwork", "Agilidade nos Pés"], "adc": "tem cura e fuga: difícil de matar cedo, foque no farm e na pressão de torre.", "sup": None},
+    {"ids": [8010], "nomes": ["Conqueror", "Conquistador"], "adc": "ganha luta longa: troque curto.", "sup": "ganha luta longa: troque curto."},
+    {"ids": [8112], "nomes": ["Electrocute", "Eletrocutar"], "adc": "burst rápido: guarde Barreira/flash pro all-in.", "sup": "burst e poke: fique atrás dos minions."},
+    {"ids": [8128], "nomes": ["Dark Harvest", "Colheita Sombria"], "adc": "pune quem fica com pouca vida: volte pra base cedo.", "sup": "pune vida baixa: volte pra base cedo."},
+    {"ids": [9923], "nomes": ["Hail of Blades", "Chuva de Lâminas"], "adc": "all-in rápido: respeite o nível 2 e o 6.", "sup": "engage com burst rápido: não fique na frente da wave."},
+    {"ids": [8369], "nomes": ["First Strike", "Primeiro Ataque"], "adc": "ganha ouro trocando primeiro: não deixe ele abrir as trocas de graça.", "sup": "poke cedo: respeite a primeira troca."},
+    {"ids": [8229], "nomes": ["Arcane Comet", "Cometa Arcano"], "adc": "poke constante: fique atrás da wave e compre poção.", "sup": "suporte de poke: fique atrás dos minions e compre poção."},
+    {"ids": [8214], "nomes": ["Summon Aery", "Invocar Aery"], "adc": "poke e escudo: trocas curtas são dele.", "sup": "encantador/poke: trocas curtas são deles, espere o all-in do seu suporte."},
+    {"ids": [8230], "nomes": ["Phase Rush", "Rapidez de Fase"], "adc": "kita e foge fácil: não gaste tudo perseguindo.", "sup": "foge fácil: não persiga."},
+    {"ids": [8437], "nomes": ["Grasp of the Undying", "Aperto dos Mortos-Vivos"], "adc": None, "sup": "tanque de troca longa: não fique perto dele."},
+    {"ids": [8439], "nomes": ["Aftershock", "Pós-choque"], "adc": None, "sup": "suporte de engage: respeite o alcance do engage e não fique na frente da wave."},
+    {"ids": [8465], "nomes": ["Guardian", "Guardião"], "adc": None, "sup": "protege o ADC deles: foque quem estiver sem escudo."},
+    {"ids": [8351], "nomes": ["Glacial Augment", "Incursão Glacial"], "adc": "slow forte: cuidado com o combo do suporte.", "sup": "muito slow: cuidado com o combo."},
+    {"ids": [8360], "nomes": ["Unsealed Spellbook", "Grimório Desselado"], "adc": "troca de feitiço durante o jogo: fique de olho no que ele pega.", "sup": "troca de feitiço: fique de olho."},
+    {"ids": [], "nomes": ["Deathfire Touch"], "adc": "dano contínuo nas trocas: não fique trocando por muito tempo.", "sup": "dano contínuo: evite trocas longas."},
+    {"ids": [], "nomes": ["Stormraider's Surge"], "adc": "explode e corre: respeite o burst e não persiga.", "sup": "burst com velocidade: não persiga."},
+]
+
+FEITICOS_PADRAO = [
+    {"chave": "SummonerDot", "quem": "bot", "texto": "{champ} com Incendiar: querem all-in cedo. Cuidado no nível 2–3; Barreira ajuda."},
+    {"chave": "SummonerExhaust", "quem": "bot", "texto": "{champ} com Exaustão: seu dano cai no all-in, guarde o flash."},
+    {"chave": "SummonerHaste", "quem": "adc", "texto": "{champ} com Fantasma: não persiga, ele vai te alcançar ou fugir."},
+    {"chave": "SummonerBoost", "quem": "adc", "texto": "{champ} com Purificar: o CC do seu suporte pode ser limpo, espere o feitiço sair."},
+    {"chave": "SummonerTeleport", "quem": "bot", "texto": "{champ} com Teleporte: pode chegar reforço do nada na bot."},
+]
+
+ANTICURA = ["Lembrete Mortal", "Mortal Reminder", "Chamado do Carrasco", "Executioner's Calling", "Morellonomicon",
+            "Orbe do Oblívio", "Oblivion Orb", "Chempunk", "Quimiopunk"]
+CURA_INIMIGA = ["Céu Partido", "Sundered Sky", "Semblante Espiritual", "Spirit Visage", "Sedenta por Sangue",
+                "Bloodthirster", "Hidra Voraz", "Ravenous Hydra", "Criador de Fendas", "Riftmaker", "Ampulheta",
+                "Fio da Noite"]
+
+
+def _n(s):
+    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+class AoVivo:
+    def __init__(self, regras, analise):
+        self.analise = analise
+        cfg = regras.get("ao_vivo", {})
+        self.runas = cfg.get("runas", RUNAS_PADRAO)
+        self.feiticos = cfg.get("feiticos", FEITICOS_PADRAO)
+        self.ctx = ssl.create_default_context()
+        self.ctx.check_hostname = False   # certificado próprio do jogo, só em 127.0.0.1
+        self.ctx.verify_mode = ssl.CERT_NONE
+        self.alertas = set()
+
+    def ler(self):
+        try:
+            with urllib.request.urlopen(URL, context=self.ctx, timeout=3) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception:
+            return None
+
+    def _runa(self, jogador):
+        k = (jogador.get("runes") or {}).get("keystone") or {}
+        for r in self.runas:
+            if k.get("id") in r["ids"] or _n(k.get("displayName", "")) in {_n(x) for x in r["nomes"]}:
+                return r, k.get("displayName") or r["nomes"][-1]
+        return None, k.get("displayName")
+
+    def _feiticos(self, jogador):
+        s = jogador.get("summonerSpells") or {}
+        return " ".join((s.get(k) or {}).get("rawDisplayName", "") for k in ("summonerSpellOne", "summonerSpellTwo"))
+
+    def _champ(self, jogador):
+        """Liga o campeão da API ao vivo com os dados do client (pelo nome interno)."""
+        bruto = jogador.get("rawChampionName", "").replace("game_character_displayname_", "")
+        chave = _n(bruto or jogador.get("championName", ""))
+        for cid, c in self.analise.fonte.campeoes().items():
+            if _n(c.get("alias", "")) == chave or _n(c.get("name", "")) == chave \
+                    or _n(c.get("name", "")) == _n(jogador.get("championName", "")):
+                return self.analise.info(cid)
+        return {"nome": jogador.get("championName", "?"), "chave": chave, "funcoes": set(), "grupos": set(),
+                "dano": "AD"}
+
+    def analisar(self, dados, meu_campeao=None, itens_client=None):
+        """Devolve seções pra janela e falas (cada fala só uma vez por partida)."""
+        itens_client = itens_client or {}
+        jogadores = dados.get("allPlayers", [])
+        ativo = dados.get("activePlayer") or {}
+        ids = {ativo.get("riotId"), ativo.get("summonerName")} - {None, ""}
+        eu = next((j for j in jogadores if {j.get("riotId"), j.get("summonerName")} & ids), None)
+        if not eu and meu_campeao:
+            eu = next((j for j in jogadores if self._champ(j)["chave"] == meu_campeao), None)
+        if not eu:
+            return {"secoes": [], "falas": []}
+        inimigos = [j for j in jogadores if j.get("team") != eu.get("team")]
+        info_eu = self._champ(eu)
+        secoes, falas = [], []
+
+        # --- runas e feitiços da bot deles
+        adc = next((j for j in inimigos if j.get("position") == "BOTTOM"), None) or \
+            next((j for j in inimigos if self._champ(j)["chave"] in self.analise.match), None)
+        sup = next((j for j in inimigos if j.get("position") == "UTILITY"), None)
+        linhas = []
+        for j, papel in ((adc, "adc"), (sup, "sup")):
+            if not j:
+                continue
+            ci = self._champ(j)
+            r, nome_runa = self._runa(j)
+            if r and r.get(papel):
+                linhas.append(f"{ci['nome']} de {nome_runa}: {r[papel]}")
+            elif nome_runa:
+                linhas.append(f"{ci['nome']} de {nome_runa}.")
+            raw = self._feiticos(j)
+            for f in self.feiticos:
+                if f["chave"] in raw and (f["quem"] == "bot" or f["quem"] == papel):
+                    linhas.append(f["texto"].format(champ=ci["nome"]))
+        # assassinos com runa de burst (meio e selva)
+        for j in inimigos:
+            if j in (adc, sup):
+                continue
+            ci = self._champ(j)
+            r, nome_runa = self._runa(j)
+            if r and r["ids"] and r["ids"][0] in (8112, 8128, 9923, 8369) and "mergulho" in ci["grupos"]:
+                linhas.append(f"{ci['nome']} de {nome_runa}: burst na backline, fique perto do time.")
+        if linhas:
+            secoes.append(("Runas e feitiços deles", linhas))
+            if "runas" not in self.alertas:
+                self.alertas.add("runas")
+                falas.append(linhas[0].replace(": ", ". ", 1))
+
+        # --- build ao vivo pelos itens deles
+        def cats(item_id):
+            d = itens_client.get(item_id) or {}
+            return set(d.get("categorias", [])), d.get("preco", 0), d.get("nome", "")
+
+        meus = [cats(i.get("itemID")) for i in eu.get("items", [])]
+        tenho_pen = any({"ArmorPenetration", "MagicPenetration"} & c for c, p, n in meus if p >= 2000)
+        tenho_anticura = any(_n(x) in _n(n) for c, p, n in meus for x in ANTICURA)
+        sou_ap = info_eu.get("dano") == "AP"
+        armadura = rm = cura = 0
+        for j in inimigos:
+            for it in j.get("items", []):
+                c, preco, nome = cats(it.get("itemID"))
+                if preco < 2000:
+                    continue
+                armadura += "Armor" in c
+                rm += "SpellBlock" in c
+                cura += bool({"LifeSteal", "SpellVamp"} & c) or any(_n(x) in _n(nome) for x in CURA_INIMIGA)
+        build = []
+        resist = rm if sou_ap else armadura
+        if resist >= 3 and not tenho_pen:
+            item = "Cajado do Vazio" if sou_ap else "Saudações de Lord Dominik ou Último Sussurro"
+            build.append(("pen", f"Eles já fecharam {resist} itens de {'resistência mágica' if sou_ap else 'armadura'}: "
+                                 f"hora de penetração ({item}).", "Eles fecharam resistência, hora de penetração."))
+        if cura >= 2 and not tenho_anticura:
+            item = "Morellonomicon/Orbe do Oblívio" if sou_ap else "Lembrete Mortal/Chamado do Carrasco"
+            build.append(("cura", f"Eles estão com {cura} itens de cura/roubo de vida: compre anti-cura ({item}).",
+                          "Eles estão se curando muito, compre anti-cura."))
+        for j in inimigos:
+            ci = self._champ(j)
+            sc = j.get("scores") or {}
+            if sc.get("kills", 0) - sc.get("deaths", 0) >= 5 and "mergulho" in ci["grupos"]:
+                defensivo = "Ampulheta de Zhonya" if sou_ap else "Anjo Guardião ou Arco-escudo Imortal"
+                build.append((f"fed_{ci['chave']}", f"{ci['nome']} tá forte ({sc.get('kills', 0)}/{sc.get('deaths', 0)}): "
+                                                    f"pense em {defensivo} no próximo back.",
+                              f"{ci['nome']} tá forte, pense em item defensivo."))
+        if build:
+            secoes.append(("Build ao vivo", [t for _, t, _ in build]))
+            for chave, _, fala in build:
+                if chave not in self.alertas:
+                    self.alertas.add(chave)
+                    falas.append(fala)
+        return {"secoes": secoes, "falas": falas}

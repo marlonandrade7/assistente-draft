@@ -7,7 +7,10 @@ O QUE ELE FAZ
 - Lê os bans do time inimigo e deduz o plano deles (ex.: baniram Soraka -> espere poke).
 - Sugere ban na sua vez de banir.
 - Depois que você trava: dica de lane (se o ADC deles te countera) e ajuste de build (anti-cura, penetração, Anjo Guardião...).
-- Durante a partida: a janelinha mantém a dica de lane e de build na tela.
+- Durante a partida (API oficial do jogo, a mesma info do TAB): lê runas e feitiços do ADC e do suporte deles
+  e dá dicas de lane ("Lucian de Pressione o Ataque: não aceite troca longa"), e a cada 15 s olha os itens
+  deles pra ajustar sua build ao vivo (eles fecharam armadura -> penetração; muita cura -> anti-cura;
+  assassino forte -> item defensivo). Fala cada alerta uma vez só ("voz_em_jogo" no config liga/desliga).
 - COACH no fim da partida: nota, o que continuar fazendo e o que melhorar (farm, CS aos 10 min, mortes
   antes dos 15 e se foram por gank, ouro contra o ADC deles, dano, participação, visão e se a build respondeu
   às ameaças do time inimigo). Fala o resumo em voz e salva um .txt na pasta "relatorios".
@@ -38,5 +41,7 @@ Matchups e builds ficam no regras.json. Se você colocar um link no "url_regras"
 (ex.: um arquivo no GitHub), o programa baixa a versão nova sozinho ao abrir.
 
 É PERMITIDO?
-Ele só lê a API local do client (a mesma que apps de runas usam), não mexe na memória do jogo,
-não automatiza nada e não mostra nome de ninguém. Você continua escolhendo tudo.
+Ele só lê duas APIs locais: a do client (a mesma que apps de runas usam) e a API oficial do jogo
+(Live Client Data, feita pela Riot pra apps de terceiros). Não lê nem mexe na memória do jogo, não injeta nada,
+não aperta tecla por você, não mostra nome de ninguém e não mostra nada que você não veria no TAB ou na tela
+de carregamento (sem timer de feitiço, sem posição de inimigo). Você continua escolhendo e jogando tudo.

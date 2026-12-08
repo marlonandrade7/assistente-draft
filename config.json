@@ -40,5 +40,6 @@
  "velocidade_voz": 1,
  "lockfile": "",
  "url_regras": "https://raw.githubusercontent.com/marlonandrade7/assistente-draft/main/regras.json",
- "intervalo_segundos": 1.5
+ "intervalo_segundos": 1.5,
+ "voz_em_jogo": true
 }

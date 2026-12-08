@@ -44,7 +44,8 @@ COND_TEXTO = {"cura": "anti-cura", "tanque": "penetração", "mergulho": "item d
               "ap": "resistência mágica", "ad": "armadura", "cc": "Passos de Mercúrio / Cimitarra"}
 FEITICOS = {21: "Barreira", 7: "Curar", 4: "Flash", 1: "Purificar", 3: "Exaustão", 6: "Fantasma",
             14: "Incendiar", 12: "Teleporte", 32: "Teleporte"}
-FILAS_OK = {400, 420, 430, 440, 490, 480}  # alternada, solo/duo, às cegas, flex, rápida, swiftplay
+FILAS = {400: "Normal alternada", 420: "Ranqueada Solo/Duo", 430: "Normal às cegas", 440: "Ranqueada Flex",
+         480: "Swiftplay", 490: "Partida rápida"}
 
 
 def _n(s):
@@ -311,8 +312,9 @@ class Coach:
         bom.sort(key=lambda x: -x[0])
         ruim.sort(key=lambda x: -x[0])
         res = "Vitória" if eu["vitoria"] else "Derrota"
+        fila = FILAS.get(jg.get("fila"))
         titulo = (f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}), "
-                  f"{int(minutos)} min — nota {nota}")
+                  f"{int(minutos)} min{' — ' + fila if fila else ''} — nota {nota}")
         secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else []))]
         if bom:
             secoes.append(("✅ Continue fazendo", [t for _, t in bom[:4]]))

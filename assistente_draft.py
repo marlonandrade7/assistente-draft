@@ -25,6 +25,7 @@ import time
 import unicodedata
 import urllib.request
 
+import ao_vivo as av
 import coach as cm
 import urllib.error
 
@@ -165,10 +166,18 @@ class ClientLoL:
         return self.get("/lol-end-of-game/v1/eog-stats-block")
 
     def itens(self):
-        if not hasattr(self, "_itens"):
+        return {i: d["nome"] for i, d in self.itens_detalhados().items()}
+
+    def itens_detalhados(self):
+        if not getattr(self, "_itens", None):
             lista = self.get("/lol-game-data/assets/v1/items.json") or []
-            self._itens = {i["id"]: i.get("name", "") for i in lista}
+            self._itens = {i["id"]: {"nome": i.get("name", ""), "categorias": i.get("categories") or [],
+                                     "preco": i.get("priceTotal", 0)} for i in lista}
         return self._itens
+
+    def fila(self):
+        s = self.get("/lol-gameflow/v1/session") or {}
+        return ((s.get("gameData") or {}).get("queue") or {}).get("description", "")
 
 
 # ---------------------------------------------------------------- análise
@@ -649,9 +658,39 @@ class Simulador:
     def fim_de_jogo(self):
         return None
 
+    ITENS = {1001: ("Botas", [], 300), 3031: ("Gume do Infinito", ["CriticalStrike"], 3400),
+             3094: ("Canhão Fumegante", ["CriticalStrike"], 2800), 3046: ("Dançarina Fantasma", ["CriticalStrike"], 2800),
+             3036: ("Saudações de Lord Dominik", ["ArmorPenetration"], 3000),
+             3033: ("Lembrete Mortal", ["ArmorPenetration"], 3000), 3075: ("Armadura de Espinhos", ["Armor"], 2450),
+             3143: ("Presságio de Randuin", ["Armor", "Health"], 2700), 3068: ("Égide Solar", ["Armor", "Health"], 2700),
+             6610: ("Céu Partido", ["Health"], 3100), 3072: ("Sedenta por Sangue", ["LifeSteal"], 3400)}
+
     def itens(self):
-        return {1001: "Botas", 3031: "Gume do Infinito", 3094: "Canhão Fumegante",
-                3046: "Dançarina Fantasma", 3036: "Saudações de Lord Dominik", 3033: "Lembrete Mortal"}
+        return {i: n for i, (n, c, p) in self.ITENS.items()}
+
+    def itens_detalhados(self):
+        return {i: {"nome": n, "categorias": c, "preco": p} for i, (n, c, p) in self.ITENS.items()}
+
+    def fila(self):
+        return "Ranqueada Solo/Duo (simulação)"
+
+    @staticmethod
+    def ao_vivo_falso():
+        def j(nome, time, pos, runa_id, runa, f1, f2, itens, k=0, d=0):
+            return {"championName": nome, "rawChampionName": "game_character_displayname_" + nome.replace("'", ""),
+                    "team": time, "position": pos, "riotId": "eu#br1" if nome == "Jinx" else nome + "#x",
+                    "runes": {"keystone": {"id": runa_id, "displayName": runa}},
+                    "summonerSpells": {"summonerSpellOne": {"rawDisplayName": f"Generated_{f1}_DisplayName"},
+                                       "summonerSpellTwo": {"rawDisplayName": f"Generated_{f2}_DisplayName"}},
+                    "items": [{"itemID": i} for i in itens], "scores": {"kills": k, "deaths": d}}
+        return {"activePlayer": {"riotId": "eu#br1"}, "allPlayers": [
+            j("Jinx", "ORDER", "BOTTOM", 8008, "Ritmo Fatal", "SummonerFlash", "SummonerHeal", [3031, 3094]),
+            j("Lulu", "ORDER", "UTILITY", 8214, "Invocar Aery", "SummonerFlash", "SummonerExhaust", []),
+            j("Lucian", "CHAOS", "BOTTOM", 8005, "Pressione o Ataque", "SummonerFlash", "SummonerHeal", [3072]),
+            j("Leona", "CHAOS", "UTILITY", 8439, "Pós-choque", "SummonerFlash", "SummonerDot", [3075, 3068]),
+            j("Ornn", "CHAOS", "TOP", 8437, "Aperto dos Mortos-Vivos", "SummonerFlash", "SummonerTeleport", [3143]),
+            j("Zed", "CHAOS", "MIDDLE", 8112, "Eletrocutar", "SummonerFlash", "SummonerDot", [], k=7, d=1),
+            j("Aatrox", "CHAOS", "JUNGLE", 8010, "Conquistador", "SummonerFlash", "SummonerSmite", [6610])]}
 
     def partida(self, gid):
         return Simulador.partida_falsa()
@@ -825,6 +864,11 @@ def trabalhador(args, cfg, regras, saida, voz):
     pendente = None            # id da partida que precisa de resumo
     espera_desde = None
     relatorio = None
+    aovivo = av.AoVivo(regras, analise)
+    if args.simular:
+        aovivo.ler = Simulador.ao_vivo_falso
+    ultimo_vivo, vivo_secoes, fila_nome = 0, [], ""
+    voz_em_jogo = cfg.get("voz_em_jogo", True)
     while True:
         try:
             if not conectado:
@@ -853,11 +897,29 @@ def trabalhador(args, cfg, regras, saida, voz):
             elif fase in ("InProgress", "Reconnect", "GameStart"):
                 if not pendente:
                     pendente = fonte.id_partida() or "?"
-                    espera_desde = None
+                    espera_desde, aovivo.alertas, vivo_secoes = None, set(), []
+                    try:
+                        fila_nome = fonte.fila()
+                    except Exception:
+                        fila_nome = ""
                 falados.clear()
-                manter = [x for x in ultimo_draft if x[0] in ("Ajuste de build", "Composição deles")
-                          or x[0].startswith("Sua lane")]
-                saida.put(("Partida em andamento — boa sorte!", manter))
+                if time.time() - ultimo_vivo >= 15:  # a API do jogo é consultada só a cada 15 s
+                    ultimo_vivo = time.time()
+                    dados = aovivo.ler()
+                    if dados:
+                        try:
+                            itens_c = fonte.itens_detalhados()
+                        except Exception:
+                            itens_c = {}
+                        r = aovivo.analisar(dados, draft.get("campeao"), itens_c)
+                        vivo_secoes = r["secoes"]
+                        if voz_em_jogo:
+                            for f in r["falas"]:
+                                voz.falar(f)
+                manter = [x for x in ultimo_draft if x[0] == "Ajuste de build" or x[0].startswith("Sua lane")]
+                titulo = "Partida em andamento" + (f" — {fila_nome}" if fila_nome else "") + " — boa sorte!"
+                saida.put((titulo, vivo_secoes + manter))
+                time.sleep(3)  # em jogo o programa fica quase parado
             elif pendente:
                 espera_desde = espera_desde or time.time()
                 rel = montar_coach(fonte, coach, pendente if pendente != "?" else None, draft)
