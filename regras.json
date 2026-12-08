@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-08",
+ "versao": "2026-12-08b",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1065,5 +1065,13 @@
    "fala": "Muito controle do lado deles, Passos de Mercúrio."
   }
  ],
- "patch": "desconhecido (versão inicial)"
+ "patch": "desconhecido (versão inicial)",
+ "objetivos": {
+  "_sobre": "Tempos em segundos de jogo usados pela assistente ao vivo. Conferir a cada temporada.",
+  "dragao_inicio": 300,
+  "dragao_respawn": 300,
+  "anciao_respawn": 360,
+  "barao_inicio": 1500,
+  "barao_respawn": 360
+ }
 }

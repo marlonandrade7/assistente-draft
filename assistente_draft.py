@@ -576,6 +576,9 @@ class Analise:
 
 # ---------------------------------------------------------------- voz (Windows, sem instalar nada)
 class Voz:
+    """Fala com voz neural da Microsoft (edge-tts, precisa de internet) e, se ela não estiver
+    disponível, com a voz do próprio Windows. As frases ficam numa fila com prioridade:
+    alerta urgente fura a fila e frase velha (que já não serve mais) é descartada."""
     SCRIPT = (
         "Add-Type -AssemblyName System.Speech;"
         "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
@@ -584,29 +587,78 @@ class Voz:
         "$s.Speak($env:VOZ_TEXTO)"
     )
 
-    def __init__(self, ativa=True, velocidade=1):
+    def __init__(self, ativa=True, velocidade=1, neural="pt-BR-FranciscaNeural", vel_neural="+5%"):
         self.ativa = ativa and os.name == "nt"
         self.vel = str(velocidade)
-        self.fila = queue.Queue()
+        self.neural = neural or ""
+        self.vel_neural = vel_neural or "+0%"
+        self.falhas_neural = 0
+        self.cache = os.path.join(PASTA, "cache_voz")
+        self.fila = queue.PriorityQueue()
+        self._seq = 0
+        self._trava = threading.Lock()
         threading.Thread(target=self._loop, daemon=True).start()
 
-    def falar(self, texto):
+    def falar(self, texto, prioridade=2):
+        if not texto:
+            return
         if not self.ativa:
             print("[voz]", texto)
             return
-        self.fila.put(texto)
+        with self._trava:
+            self._seq += 1
+            seq = self._seq
+        self.fila.put((prioridade, seq, time.time(), texto))
 
     def _loop(self):
         while True:
-            texto = self.fila.get()
+            prio, _, quando, texto = self.fila.get()
             if not self.ativa:
                 continue
-            env = dict(os.environ, VOZ_TEXTO=texto, VOZ_VEL=self.vel)
-            try:
-                subprocess.run(["powershell", "-NoProfile", "-Command", self.SCRIPT], env=env,
-                               creationflags=0x08000000, timeout=60)
-            except Exception as e:
-                print("Voz falhou:", e)
+            if time.time() - quando > (25 if prio <= 1 else 12):
+                continue  # passou o momento, não adianta mais falar
+            if self.neural and self.falhas_neural < 3 and self._neural(texto):
+                continue
+            self._windows(texto)
+
+    def _neural(self, texto):
+        try:
+            import asyncio
+            import ctypes
+            import hashlib
+            import edge_tts
+        except Exception:
+            self.falhas_neural = 99  # edge-tts não instalado: usa a voz do Windows
+            return False
+        try:
+            os.makedirs(self.cache, exist_ok=True)
+            nome = hashlib.md5(f"{self.neural}|{self.vel_neural}|{texto}".encode("utf-8")).hexdigest()
+            arq = os.path.join(self.cache, nome + ".mp3")
+            if not os.path.exists(arq):  # frase repetida sai na hora, do cache
+                tmp = arq + ".tmp"
+                asyncio.run(edge_tts.Communicate(texto, self.neural, rate=self.vel_neural,
+                                                connect_timeout=5).save(tmp))
+                os.replace(tmp, arq)
+            mci = ctypes.windll.winmm.mciSendStringW
+            mci("close voz", None, 0, None)
+            if mci(f'open "{arq}" type mpegvideo alias voz', None, 0, None) != 0:
+                raise OSError("não consegui abrir o áudio")
+            mci("play voz wait", None, 0, None)
+            mci("close voz", None, 0, None)
+            self.falhas_neural = 0
+            return True
+        except Exception as e:
+            self.falhas_neural += 1
+            print("Voz neural falhou, usando a do Windows:", e)
+            return False
+
+    def _windows(self, texto):
+        env = dict(os.environ, VOZ_TEXTO=texto, VOZ_VEL=self.vel)
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-Command", self.SCRIPT], env=env,
+                           creationflags=0x08000000, timeout=60)
+        except Exception as e:
+            print("Voz falhou:", e)
 
 
 # ---------------------------------------------------------------- simulador (pra testar sem o client)
@@ -876,6 +928,9 @@ def trabalhador(args, cfg, regras, saida, voz):
     espera_desde = None
     relatorio = None
     aovivo = av.AoVivo(regras, analise)
+    aovivo.cfg = cfg
+    narrar = cfg.get("assistente_ao_vivo", True)
+    obj_secoes = []
     if args.simular:
         aovivo.ler = Simulador.ao_vivo_falso
     ultimo_vivo, vivo_secoes, fila_nome = 0, [], ""
@@ -908,16 +963,25 @@ def trabalhador(args, cfg, regras, saida, voz):
             elif fase in ("InProgress", "Reconnect", "GameStart"):
                 if not pendente:
                     pendente = fonte.id_partida() or "?"
-                    espera_desde, aovivo.alertas, vivo_secoes = None, set(), []
+                    espera_desde, vivo_secoes, obj_secoes = None, [], []
+                    aovivo.nova_partida()
+                    if voz_em_jogo and narrar:
+                        voz.falar("Partida começando. Tô de olho, boa sorte!", 2)
                     try:
                         fila_nome = fonte.fila()
                     except Exception:
                         fila_nome = ""
                 falados.clear()
-                if time.time() - ultimo_vivo >= 15:  # a API do jogo é consultada só a cada 15 s
-                    ultimo_vivo = time.time()
-                    dados = aovivo.ler()
-                    if dados:
+                dados = aovivo.ler()  # API local do jogo: leve, dá pra ler a cada ~2 s
+                if dados:
+                    if narrar:
+                        n = aovivo.acompanhar(dados, draft.get("campeao"))
+                        obj_secoes = n["secoes"]
+                        if voz_em_jogo:
+                            for prio, frase in n["falas"]:
+                                voz.falar(frase, prio)
+                    if time.time() - ultimo_vivo >= 15:  # runas/itens deles: a cada 15 s basta
+                        ultimo_vivo = time.time()
                         try:
                             itens_c = fonte.itens_detalhados()
                         except Exception:
@@ -926,11 +990,11 @@ def trabalhador(args, cfg, regras, saida, voz):
                         vivo_secoes = r["secoes"]
                         if voz_em_jogo:
                             for f in r["falas"]:
-                                voz.falar(f)
+                                voz.falar(f, 2)
                 manter = [x for x in ultimo_draft if x[0] == "Ajuste de build" or x[0].startswith("Sua lane")]
                 titulo = "Partida em andamento" + (f" — {fila_nome}" if fila_nome else "") + " — boa sorte!"
-                saida.put((titulo, vivo_secoes + manter))
-                time.sleep(3)  # em jogo o programa fica quase parado
+                saida.put((titulo, obj_secoes + vivo_secoes + manter))
+                time.sleep(0.5)
             elif pendente:
                 espera_desde = espera_desde or time.time()
                 rel = montar_coach(fonte, coach, pendente if pendente != "?" else None, draft)
@@ -970,7 +1034,8 @@ def main():
     ap.add_argument("--sem-janela", action="store_true", help="só texto no terminal")
     args = ap.parse_args()
     cfg, regras = carregar_config()
-    voz = Voz(cfg.get("voz", True), cfg.get("velocidade_voz", 1))
+    voz = Voz(cfg.get("voz", True), cfg.get("velocidade_voz", 1),
+              cfg.get("voz_neural", "pt-BR-FranciscaNeural"), cfg.get("voz_neural_velocidade", "+5%"))
     saida = queue.Queue()
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
 

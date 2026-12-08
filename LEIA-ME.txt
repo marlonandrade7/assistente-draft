@@ -26,8 +26,25 @@ COMO USAR (PC de jogo)
 4. Quer um .exe? Rode "gerar_exe.bat" uma vez; ele cria a pasta dist com AssistenteDraft.exe.
 
 VOZ
-Usa a voz do próprio Windows. Pra falar em português, precisa da voz pt-BR (Maria) instalada:
+Usa uma voz neural da Microsoft (a "Francisca", bem natural). Ela precisa de internet e do pacote
+edge-tts, que o "iniciar.bat" instala sozinho na primeira vez. Frases repetidas ficam guardadas na pasta
+"cache_voz" e saem na hora. Sem internet, ele volta pra voz do Windows (Maria), que precisa estar instalada:
 Configurações > Hora e idioma > Fala > Adicionar vozes > Português (Brasil).
+Trocar a voz: no config.json, "voz_neural" aceita "pt-BR-FranciscaNeural" (padrão), "pt-BR-ThalitaMultilingualNeural"
+ou "pt-BR-AntonioNeural" (masculina). "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%", "-5%"...).
+Deixe "voz_neural" vazio ("") pra usar sempre a voz do Windows.
+
+ASSISTENTE DURANTE A PARTIDA
+A cada ~2 segundos ela lê o jogo e fala na hora:
+- objetivos: avisa 1 minuto antes do dragão e do Barão nascerem, e conta quem pegou cada um (e alma/ancião);
+- abates: first blood, double/triple/quadra/penta, ace (e sugere o objetivo), quando a bot deles cai;
+- você: quando morre (tempo pra voltar e ouro pra gastar), vida baixa, muito ouro parado, nível 6/11/16,
+  ADC/suporte deles chegando no 6 antes de você, e o seu farm aos 10 minutos;
+- na janelinha: tempo do próximo dragão e Barão e o placar de dragões.
+Alertas urgentes furam a fila da voz e frases que perderam o momento são descartadas.
+No config.json: "assistente_ao_vivo" liga/desliga tudo isso, "aviso_vida_baixa" (true/false)
+e "aviso_ouro" (a partir de quanto ouro ela lembra de voltar pra base; 0 desliga).
+Os tempos dos objetivos ficam no regras.json ("objetivos"), pra dar pra corrigir se a Riot mudar.
 
 PERSONALIZAR (bloco de notas)
 - config.json: seu pool, favoritos (ganham um empurrãozinho), apelidos ("Ziggs": "Michelle"),

@@ -7,6 +7,7 @@ Com isso dá dicas de lane pelas runas do ADC/suporte deles e ajusta a build con
 import json
 import re
 import ssl
+import time
 import unicodedata
 import urllib.request
 
@@ -48,6 +49,20 @@ CURA_INIMIGA = ["Céu Partido", "Sundered Sky", "Semblante Espiritual", "Spirit 
                 "Fio da Noite"]
 
 
+# tempos dos objetivos (em segundos de jogo). Ficam também no regras.json ("objetivos"),
+# pra dar pra corrigir num patch sem mexer no código.
+OBJETIVOS_PADRAO = {"dragao_inicio": 300, "dragao_respawn": 300, "anciao_respawn": 360,
+                    "barao_inicio": 1500, "barao_respawn": 360}
+DRAGOES = {"Fire": "infernal", "Water": "oceano", "Earth": "montanha", "Air": "nuvem",
+           "Hextech": "hextec", "Chemtech": "quimtec", "Elder": "ancião"}
+MULTI = {2: "Double kill!", 3: "Triple kill!", 4: "Quadra kill! Vai que é sua!", 5: "PENTA KILL! Que jogada!"}
+
+
+def _mmss(seg):
+    seg = max(int(seg), 0)
+    return f"{seg // 60}:{seg % 60:02d}"
+
+
 def _n(s):
     s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]", "", s.lower())
@@ -63,6 +78,34 @@ class AoVivo:
         self.ctx.check_hostname = False   # certificado próprio do jogo, só em 127.0.0.1
         self.ctx.verify_mode = ssl.CERT_NONE
         self.alertas = set()
+        self.obj = {**OBJETIVOS_PADRAO, **regras.get("objetivos", {})}
+        self.cfg = {}
+        self.nova_partida()
+
+    def nova_partida(self):
+        """Zera o que a narração lembra (chamado no começo de cada partida)."""
+        self.alertas = set()
+        self.ultimo_evento = -1
+        self.avisados = set()
+        self.cooldown = {}
+        self.morto = False
+        self.nivel = 0
+
+    def _pode(self, chave, segundos):
+        agora = time.time()
+        if agora - self.cooldown.get(chave, -1e9) < segundos:
+            return False
+        self.cooldown[chave] = agora
+        return True
+
+    def _quem_sou(self, dados, meu_campeao=None):
+        jogadores = dados.get("allPlayers", [])
+        ativo = dados.get("activePlayer") or {}
+        ids = {ativo.get("riotId"), ativo.get("summonerName")} - {None, ""}
+        eu = next((j for j in jogadores if {j.get("riotId"), j.get("summonerName")} & ids), None)
+        if not eu and meu_campeao:
+            eu = next((j for j in jogadores if self._champ(j)["chave"] == meu_campeao), None)
+        return eu
 
     def ler(self):
         try:
@@ -97,11 +140,7 @@ class AoVivo:
         """Devolve seções pra janela e falas (cada fala só uma vez por partida)."""
         itens_client = itens_client or {}
         jogadores = dados.get("allPlayers", [])
-        ativo = dados.get("activePlayer") or {}
-        ids = {ativo.get("riotId"), ativo.get("summonerName")} - {None, ""}
-        eu = next((j for j in jogadores if {j.get("riotId"), j.get("summonerName")} & ids), None)
-        if not eu and meu_campeao:
-            eu = next((j for j in jogadores if self._champ(j)["chave"] == meu_campeao), None)
+        eu = self._quem_sou(dados, meu_campeao)
         if not eu:
             return {"secoes": [], "falas": []}
         inimigos = [j for j in jogadores if j.get("team") != eu.get("team")]
@@ -183,3 +222,175 @@ class AoVivo:
                     self.alertas.add(chave)
                     falas.append(fala)
         return {"secoes": secoes, "falas": falas}
+
+    # ------------------------------------------------------------------ narração
+    def acompanhar(self, dados, meu_campeao=None):
+        """Roda a cada ~2 s durante a partida. Lê os eventos do jogo (abates, dragão, barão, ace...)
+        e o seu estado (morte, nível, ouro, vida, farm) e devolve:
+          secoes: [("Objetivos", [...])] pra janela
+          falas:  [(prioridade, texto)]  1 = urgente, 2 = normal, 3 = dica
+        Usa só o que o jogo mostra pra você (kill feed, placar, sua tela)."""
+        cfg = self.cfg
+        t = (dados.get("gameData") or {}).get("gameTime", 0) or 0
+        jogadores = dados.get("allPlayers", [])
+        eu = self._quem_sou(dados, meu_campeao)
+        if not eu:
+            return {"secoes": [], "falas": []}
+        meu_time = eu.get("team")
+        ativo = dados.get("activePlayer") or {}
+        falas = []
+
+        # nome (como aparece nos eventos) -> jogador
+        mapa = {}
+        for j in jogadores:
+            for k in ("riotIdGameName", "summonerName", "riotId", "championName"):
+                if j.get(k):
+                    mapa[_n(str(j[k]).split("#")[0])] = j
+
+        def jogador(nome):
+            return mapa.get(_n(str(nome or "").split("#")[0]))
+
+        def aliado(nome):
+            j = jogador(nome)
+            return None if not j else j.get("team") == meu_time
+
+        def sou_eu(nome):
+            return jogador(nome) is eu
+
+        bot_deles = [j for j in jogadores if j.get("team") != meu_time and j.get("position") in ("BOTTOM", "UTILITY")]
+
+        # --- estado dos objetivos (a partir de todo o histórico de eventos)
+        eventos = (dados.get("events") or {}).get("Events", []) or []
+        drag = {True: 0, False: 0}
+        ultimo_drag = ultimo_barao = None
+        for ev in eventos:
+            if ev.get("EventName") == "DragonKill":
+                lado = aliado(ev.get("KillerName"))
+                if ev.get("DragonType") != "Elder" and lado is not None:
+                    drag[lado] += 1
+                ultimo_drag = ev
+            elif ev.get("EventName") == "BaronKill":
+                ultimo_barao = ev
+        alma = max(drag.values()) >= 4
+        if ultimo_drag is None:
+            prox_drag = self.obj["dragao_inicio"]
+        elif alma or ultimo_drag.get("DragonType") == "Elder":
+            prox_drag = ultimo_drag.get("EventTime", 0) + self.obj["anciao_respawn"]
+        else:
+            prox_drag = ultimo_drag.get("EventTime", 0) + self.obj["dragao_respawn"]
+        nome_drag = "Dragão Ancião" if alma else "Dragão"
+        prox_barao = (ultimo_barao.get("EventTime", 0) + self.obj["barao_respawn"]) if ultimo_barao \
+            else self.obj["barao_inicio"]
+
+        # --- eventos novos (se o programa abriu com a partida já rolando, não narra o passado)
+        pular = self.ultimo_evento < 0 and t > 90
+        for ev in eventos:
+            eid = ev.get("EventID", -1)
+            if eid <= self.ultimo_evento:
+                continue
+            self.ultimo_evento = eid
+            if pular:
+                continue
+            nome = ev.get("EventName")
+            if nome == "Multikill" and sou_eu(ev.get("KillerName")):
+                falas.append((1, MULTI.get(ev.get("KillStreak"), "Multi kill!")))
+            elif nome == "FirstBlood" and sou_eu(ev.get("Recipient")):
+                falas.append((2, "First blood! Começou bem."))
+            elif nome == "ChampionKill":
+                vit = jogador(ev.get("VictimName"))
+                if vit in bot_deles and aliado(ev.get("KillerName")) and self._pode("bot_morto", 40):
+                    falas.append((2, f"{vit.get('championName', 'A bot deles')} caiu. Empurra a wave e pressiona a torre."))
+            elif nome == "Ace":
+                if ev.get("AcingTeam") == meu_time:
+                    if t >= prox_barao:
+                        dica = "Hora do Barão!"
+                    elif t >= prox_drag:
+                        dica = f"Hora do {nome_drag.lower()}!"
+                    else:
+                        dica = "Empurra e derruba torre."
+                    falas.append((1, f"Ace! Time deles todo morto. {dica}"))
+                else:
+                    falas.append((1, "Tomamos ace. Defende a base e espera o time voltar."))
+            elif nome == "DragonKill":
+                tipo = DRAGOES.get(ev.get("DragonType"), "")
+                roubado = " Roubado!" if str(ev.get("Stolen")).lower() == "true" else ""
+                lado = aliado(ev.get("KillerName"))
+                if ev.get("DragonType") == "Elder":
+                    txt = "Ancião nosso! Agrupa e luta agora." if lado else "Ancião deles: não aceite luta por um tempo."
+                elif lado:
+                    txt = f"Pegamos o dragão {tipo}.{roubado}" + (" Alma garantida!" if drag[True] >= 4 else "")
+                else:
+                    txt = f"Eles pegaram o dragão {tipo}.{roubado}" + (" Eles têm a alma." if drag[False] >= 4 else "")
+                falas.append((2, txt))
+            elif nome == "BaronKill":
+                if aliado(ev.get("KillerName")):
+                    falas.append((1, "Barão nosso! Agrupa e empurra com o buff."))
+                else:
+                    falas.append((1, "Barão deles. Não lute sem visão, defenda as torres junto do time."))
+            elif nome == "InhibKilled":
+                lado_inib = "ORDER" if "_T1_" in str(ev.get("InhibKilled")) else "CHAOS"
+                if lado_inib == meu_time:
+                    falas.append((2, "Perdemos um inibidor. Cuidado com as super tropas."))
+                else:
+                    falas.append((2, "Inibidor deles caiu! Mantém a pressão."))
+
+        # --- avisos de objetivo (1 minuto antes)
+        for chave, quando, nome_obj, dica in (
+                ("drag", prox_drag, nome_drag, "Empurra a bot e prepara a visão no rio."),
+                ("barao", prox_barao, "Barão", "Agrupa com o time e não morra antes.")):
+            falta = quando - t
+            marca = (chave, int(quando))
+            if 0 < falta <= 60 and marca not in self.avisados:
+                self.avisados.add(marca)
+                if not pular:
+                    falas.append((2, f"{nome_obj} nasce em 1 minuto. {dica}"))
+
+        # --- você
+        if eu.get("isDead"):
+            if not self.morto:
+                self.morto = True
+                rt = round(eu.get("respawnTimer", 0) or 0)
+                ouro = int(ativo.get("currentGold", 0) or 0)
+                txt = f"Você morreu. Volta em {rt} segundos" if rt else "Você morreu"
+                txt += f", com {ouro} de ouro pra gastar." if ouro >= 900 else "."
+                falas.append((1, txt))
+        else:
+            self.morto = False
+            stats = ativo.get("championStats") or {}
+            vida, vmax = stats.get("currentHealth", 0) or 0, stats.get("maxHealth", 0) or 0
+            if cfg.get("aviso_vida_baixa", True) and vmax and vida / vmax < 0.25 and self._pode("vida", 45):
+                falas.append((1, "Vida baixa, recua!"))
+            ouro = int(ativo.get("currentGold", 0) or 0)
+            limite = cfg.get("aviso_ouro", 1600)
+            if limite and ouro >= limite and t > 240 and self._pode("ouro", 180):
+                falas.append((3, f"Você tá com {ouro} de ouro. Se a wave deixar, volta pra base e compra."))
+
+        nivel = int(ativo.get("level") or eu.get("level") or 0)
+        if nivel > self.nivel:
+            if self.nivel and nivel in (6, 11, 16):
+                falas.append((2, {6: "Nível 6! Ultimate liberada, procura a troca.",
+                                  11: "Nível 11, sua ultimate ficou mais forte.",
+                                  16: "Nível 16, ultimate no máximo."}[nivel]))
+            self.nivel = nivel
+        for j in bot_deles:
+            if (j.get("level") or 0) >= 6 and nivel < 6 and ("seis", j.get("championName")) not in self.avisados:
+                self.avisados.add(("seis", j.get("championName")))
+                falas.append((2, f"{j.get('championName')} chegou no 6 antes de você. Cuidado com o all-in."))
+
+        if 600 <= t < 660 and "cs10" not in self.avisados:
+            self.avisados.add("cs10")
+            cs = int((eu.get("scores") or {}).get("creepScore", 0) or 0)
+            if cs >= 80:
+                falas.append((3, f"Dez minutos e {cs} de farm. Ótimo ritmo!"))
+            elif cs >= 65:
+                falas.append((3, f"Dez minutos, {cs} de farm. Dá pra apertar um pouco mais."))
+            else:
+                falas.append((3, f"Dez minutos e só {cs} de farm. Foca nas waves."))
+
+        # --- janela
+        def situacao(quando):
+            return "no mapa" if t >= quando else f"em {_mmss(quando - t)} (nasce {_mmss(quando)})"
+        linhas = [f"{nome_drag}: {situacao(prox_drag)}",
+                  f"Barão: {situacao(prox_barao)}",
+                  f"Dragões: nós {drag[True]} × {drag[False]} eles"]
+        return {"secoes": [("Objetivos", linhas)], "falas": falas}

@@ -38,8 +38,13 @@
  },
  "voz": true,
  "velocidade_voz": 1,
+ "voz_neural": "pt-BR-FranciscaNeural",
+ "voz_neural_velocidade": "+5%",
  "lockfile": "",
  "url_regras": "https://raw.githubusercontent.com/marlonandrade7/assistente-draft/main/regras.json",
  "intervalo_segundos": 1.5,
- "voz_em_jogo": true
+ "voz_em_jogo": true,
+ "assistente_ao_vivo": true,
+ "aviso_vida_baixa": true,
+ "aviso_ouro": 1600
 }
