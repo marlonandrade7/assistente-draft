@@ -38,7 +38,7 @@ ASSISTENTE DURANTE A PARTIDA
 A cada ~2 segundos ela lê o jogo e fala na hora:
 - objetivos: avisa 1 minuto antes do dragão e do Barão nascerem, e conta quem pegou cada um (e alma/ancião);
 - abates: first blood, double/triple/quadra/penta, ace (e sugere o objetivo), quando a bot deles cai;
-- você: quando morre (tempo pra voltar e ouro pra gastar), vida baixa, muito ouro parado, nível 6/11/16,
+- você: ouro pra gastar quando você está na base morto (sem anunciar a morte), vida baixa, muito ouro parado, nível 6/11/16,
   ADC/suporte deles chegando no 6 antes de você, e o seu farm aos 10 minutos;
 - na janelinha: tempo do próximo dragão e Barão e o placar de dragões.
 Alertas urgentes furam a fila da voz e frases que perderam o momento são descartadas.

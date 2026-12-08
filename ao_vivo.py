@@ -349,11 +349,10 @@ class AoVivo:
         if eu.get("isDead"):
             if not self.morto:
                 self.morto = True
-                rt = round(eu.get("respawnTimer", 0) or 0)
+                # não anuncia a morte (você já sabe), só lembra do ouro pra aproveitar a loja
                 ouro = int(ativo.get("currentGold", 0) or 0)
-                txt = f"Você morreu. Volta em {rt} segundos" if rt else "Você morreu"
-                txt += f", com {ouro} de ouro pra gastar." if ouro >= 900 else "."
-                falas.append((1, txt))
+                if ouro >= 900:
+                    falas.append((2, f"Tem {ouro} de ouro pra gastar na loja."))
         else:
             self.morto = False
             stats = ativo.get("championStats") or {}
