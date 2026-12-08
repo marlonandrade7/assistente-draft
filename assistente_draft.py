@@ -24,6 +24,8 @@ import threading
 import time
 import unicodedata
 import urllib.request
+
+import coach as cm
 import urllib.error
 
 PASTA = os.path.dirname(os.path.abspath(sys.argv[0] if getattr(sys, "frozen", False) else __file__))
@@ -140,6 +142,34 @@ class ClientLoL:
     def sessao(self):
         return self.get("/lol-champ-select/v1/session")
 
+    def fase(self):
+        return self.get("/lol-gameflow/v1/gameflow-phase") or "None"
+
+    def id_partida(self):
+        s = self.get("/lol-gameflow/v1/session") or {}
+        return (s.get("gameData") or {}).get("gameId")
+
+    def puuid(self):
+        return (self.get("/lol-summoner/v1/current-summoner") or {}).get("puuid")
+
+    def partida(self, gid):
+        return self.get(f"/lol-match-history/v1/games/{gid}")
+
+    def linha_do_tempo(self, gid):
+        try:
+            return self.get(f"/lol-match-history/v1/game-timelines/{gid}")
+        except Exception:
+            return None
+
+    def fim_de_jogo(self):
+        return self.get("/lol-end-of-game/v1/eog-stats-block")
+
+    def itens(self):
+        if not hasattr(self, "_itens"):
+            lista = self.get("/lol-game-data/assets/v1/items.json") or []
+            self._itens = {i["id"]: i.get("name", "") for i in lista}
+        return self._itens
+
 
 # ---------------------------------------------------------------- análise
 class Analise:
@@ -155,6 +185,20 @@ class Analise:
         self.pool = [norm(x) for x in cfg.get("pool", [])] or list(self.perfis)
         self.favs = {norm(x) for x in cfg.get("favoritos", [])}
         self.apelidos = {norm(k): v for k, v in cfg.get("apelidos", {}).items()}
+        self.recorde = {}
+        self.atualizar_recorde()
+
+    def atualizar_recorde(self):
+        """Vitórias/derrotas por campeão, das últimas 60 partidas salvas pelo coach."""
+        self.recorde = {}
+        try:
+            with open(os.path.join(PASTA, "historico_partidas.json"), encoding="utf-8") as f:
+                hist = json.load(f)[-60:]
+        except Exception:
+            return
+        for h in hist:
+            v, d = self.recorde.get(h.get("campeao"), (0, 0))
+            self.recorde[h.get("campeao")] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
 
     def nome(self, chave):
         p = self.perfis.get(chave)
@@ -350,6 +394,14 @@ class Analise:
                 add(1, "eles querem jogo curto, mas você escala")
             if "escala" in planos and "lane_forte" in tags:
                 add(1, "ADC deles deve escalar, pressione cedo")
+            # seu histórico com o campeão (precisa de 5+ partidas)
+            reg = self.recorde.get(chave)
+            if reg and reg[0] + reg[1] >= 5:
+                taxa = reg[0] / (reg[0] + reg[1])
+                if taxa >= 0.58:
+                    add(1.5, f"você vai bem de {self.perfis[chave]['nome']} ({reg[0]}V {reg[1]}D)")
+                elif taxa <= 0.40:
+                    add(-1.5, f"seu histórico de {self.perfis[chave]['nome']} tá ruim ({reg[0]}V {reg[1]}D)")
             # preferência pessoal
             if chave in self.favs:
                 add(self.cfg.get("bonus_favorito", 1.5), None)
@@ -381,6 +433,17 @@ class Analise:
                     falas.append(b["fala"])
         return textos, falas
 
+    def condicoes(self, ini):
+        """Quais ameaças do time inimigo pedem ajuste de build (o coach confere depois)."""
+        motivos = {"cura": "eles tinham cura", "tanque": "eles tinham tanques", "mergulho": "eles tinham assassinos",
+                   "ap": "eles tinham muito dano mágico", "ad": "eles eram quase todos AD", "cc": "eles tinham muito CC"}
+        conds = {}
+        for b in self.r["builds"]:
+            if b["cond"] not in conds and ini.get(b["cond"], 0) >= b["min"]:
+                nomes = ini["nomes"].get(b["cond"])
+                conds[b["cond"]] = motivos.get(b["cond"], b["cond"]) + (f" ({', '.join(nomes)})" if nomes else "")
+        return conds
+
     # --- análise completa: devolve o que mostrar e o que falar
     def analisar(self, sessao):
         e = self.ler_sessao(sessao)
@@ -396,7 +459,8 @@ class Analise:
         indisp = {i["chave"] for i in ali_inf + ini_inf + bans}
         txt_bans, fala_bans, planos = self.ler_bans(e["bans_inim"])
 
-        out = {"secoes": [], "falas": []}
+        out = {"secoes": [], "falas": [], "conds": self.condicoes(ini) if ini_inf else {},
+               "sugerido": None, "campeao": None}
         fase = {"PLANNING": "Planejamento", "BAN_PICK": "Bans e picks", "FINALIZATION": "Finalização",
                 "GAME_STARTING": "Começando"}.get(e["fase"], e["fase"] or "Seleção")
         if e["minha_acao"] == "ban":
@@ -421,6 +485,8 @@ class Analise:
 
         meu_id = e["eu"]["id"] if e["eu"] else 0
         minha = self.info(meu_id) if meu_id else None
+        if minha:
+            out["campeao"] = minha["chave"]
 
         # sugestão de pick (até travar)
         if not e["travado"]:
@@ -439,6 +505,7 @@ class Analise:
                     titulo += " (ADC deles ainda não apareceu)"
                 out["secoes"].append((titulo, linhas))
                 top_pts, top, pros, _ = ranking[0]
+                out["sugerido"] = top
                 segundo = ranking[1][0] if len(ranking) > 1 else -99
                 if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
                     frase = f"Esse jogo é bom de {self.falar_nome(top)}."
@@ -562,9 +629,73 @@ class Simulador:
         return {"roles": r, "tacticalInfo": {"damageType": d},
                 "playstyleInfo": {"durability": 3 if "tank" in r else 1, "crowdControl": c}}
 
+    # linha do tempo da simulação: 0–30 s seleção, 30–40 s partida, depois fim de jogo
+    def _t(self):
+        return time.time() - self.t0
+
+    def fase(self):
+        t = self._t()
+        return "ChampSelect" if t < 30 else "InProgress" if t < 40 else "EndOfGame"
+
     def sessao(self):
-        passo = int((time.time() - self.t0) // 5)  # avança a cada 5 s
-        return Simulador.passo(passo)
+        return Simulador.passo(int(self._t() // 5)) if self._t() < 30 else None
+
+    def id_partida(self):
+        return 999
+
+    def puuid(self):
+        return "eu"
+
+    def fim_de_jogo(self):
+        return None
+
+    def itens(self):
+        return {1001: "Botas", 3031: "Gume do Infinito", 3094: "Canhão Fumegante",
+                3046: "Dançarina Fantasma", 3036: "Saudações de Lord Dominik", 3033: "Lembrete Mortal"}
+
+    def partida(self, gid):
+        return Simulador.partida_falsa()
+
+    def linha_do_tempo(self, gid):
+        return Simulador.linha_falsa()
+
+    @staticmethod
+    def partida_falsa():
+        times = [(1, 100, 8, "MIDDLE", "SOLO"), (2, 100, 9, "JUNGLE", "NONE"), (3, 100, 10, "TOP", "SOLO"),
+                 (4, 100, 6, "BOTTOM", "DUO_SUPPORT"), (5, 100, 2, "BOTTOM", "DUO_CARRY"),
+                 (6, 200, 11, "MIDDLE", "SOLO"), (7, 200, 12, "TOP", "SOLO"), (8, 200, 24, "BOTTOM", "DUO_CARRY"),
+                 (9, 200, 7, "BOTTOM", "DUO_SUPPORT"), (10, 200, 19, "JUNGLE", "NONE")]
+        stats = {5: dict(kills=7, deaths=6, assists=9, totalMinionsKilled=205, neutralMinionsKilled=10,
+                         goldEarned=13200, totalDamageDealtToChampions=21000, visionScore=14,
+                         visionWardsBoughtInGame=0, damageDealtToTurrets=5200,
+                         item0=1001, item1=3031, item2=3094, item3=3046, item4=3036, item5=0, item6=3340)}
+        parts = []
+        for pid, team, cid, lane, role in times:
+            st = stats.get(pid, dict(kills=4, deaths=5, assists=6, totalMinionsKilled=150,
+                                     goldEarned=11000, totalDamageDealtToChampions=12000, visionScore=25))
+            st["win"] = team == 100
+            parts.append({"participantId": pid, "teamId": team, "championId": cid, "spell1Id": 4,
+                          "spell2Id": 7, "stats": st, "timeline": {"lane": lane, "role": role}})
+        idents = [{"participantId": i, "player": {"puuid": "eu" if i == 5 else f"x{i}"}} for i in range(1, 11)]
+        return {"gameId": 999, "gameDuration": 1920, "queueId": 420, "participants": parts,
+                "participantIdentities": idents}
+
+    @staticmethod
+    def linha_falsa():
+        frames = []
+        for m in range(33):
+            pf = {str(i): {"participantId": i, "minionsKilled": int(m * 6.5), "jungleMinionsKilled": 0,
+                           "totalGold": 500 + m * 380} for i in range(1, 11)}
+            pf["5"] = {"participantId": 5, "minionsKilled": int(m * 6.2), "jungleMinionsKilled": 0,
+                       "totalGold": 500 + m * 320}
+            pf["8"] = {"participantId": 8, "minionsKilled": int(m * 7.8), "jungleMinionsKilled": 0,
+                       "totalGold": 500 + m * 400}
+            ev = []
+            if m in (4, 8, 13):
+                ev.append({"type": "CHAMPION_KILL", "victimId": 5, "killerId": 8, "timestamp": m * 60000 + 5000,
+                           "assistingParticipantIds": [9] if m != 4 else []})
+            frames.append({"timestamp": m * 60000, "participantFrames": pf, "events": ev})
+        return {"frames": frames}
 
     @staticmethod
     def passo(n):
@@ -655,11 +786,45 @@ class Janela:
 
 
 # ---------------------------------------------------------------- laço principal
+FILAS_SR = {400, 420, 430, 440, 480, 490}  # normais, solo/duo, flex, rápida/swiftplay
+
+
+def montar_coach(fonte, coach, gid, draft):
+    """Tenta montar o resumo da partida. Devolve None se os dados ainda não chegaram."""
+    jg, tl = None, None
+    try:
+        bruto = fonte.partida(gid) if gid else None
+        if bruto and bruto.get("participants"):
+            jg = cm.normalizar_historico(bruto, fonte.puuid())
+            tl = fonte.linha_do_tempo(gid)
+    except Exception:
+        jg = None
+    if not jg or not jg.get("meu_pid"):
+        eog = fonte.fim_de_jogo()
+        if not eog:
+            return None
+        jg = cm.normalizar_eog(eog)
+    if jg.get("fila") and jg["fila"] not in FILAS_SR:
+        return {"titulo": "Modo de jogo sem análise", "secoes": [("Resumo", [
+            "O coach analisa partidas normais e ranqueadas no Summoner's Rift."])], "fala": None, "registro": None}
+    try:
+        nomes = fonte.itens()
+    except Exception:
+        nomes = {}
+    return coach.analisar(jg, tl, draft, nomes)
+
+
 def trabalhador(args, cfg, regras, saida, voz):
     fonte = Simulador() if args.simular else ClientLoL(cfg)
     analise = Analise(cfg, regras, fonte)
+    coach = cm.Coach(regras, PASTA, analise)
     falados = {}
     conectado = args.simular
+    draft = {}                 # o que o draft viu (condições, sugestão, seu campeão)
+    ultimo_draft = []          # seções do draft, mostradas durante a partida
+    pendente = None            # id da partida que precisa de resumo
+    espera_desde = None
+    relatorio = None
     while True:
         try:
             if not conectado:
@@ -669,20 +834,51 @@ def trabalhador(args, cfg, regras, saida, voz):
                     time.sleep(3)
                     continue
                 fonte.campeoes()
-            s = fonte.sessao()
-            if not s:
-                saida.put(("Fora da seleção de campeões", [("Tudo pronto", [
-                    "Assim que a seleção começar, eu analiso e te falo o melhor pick."])]))
+            fase = fonte.fase()
+            if fase == "ChampSelect":
+                relatorio, pendente = None, None
+                s = fonte.sessao()
+                if s:
+                    out = analise.analisar(s)
+                    draft = {"conds": out["conds"], "sugerido": out["sugerido"] or draft.get("sugerido"),
+                             "campeao": out["campeao"]}
+                    ultimo_draft = out["secoes"]
+                    saida.put((out["fase"], out["secoes"]))
+                    for item in out["falas"]:
+                        chave, frase = item[0], item[1]
+                        ident = item[2] if len(item) > 2 else frase
+                        if frase and falados.get(chave) != ident:
+                            falados[chave] = ident
+                            voz.falar(frase)
+            elif fase in ("InProgress", "Reconnect", "GameStart"):
+                if not pendente:
+                    pendente = fonte.id_partida() or "?"
+                    espera_desde = None
                 falados.clear()
+                manter = [x for x in ultimo_draft if x[0] in ("Ajuste de build", "Composição deles")
+                          or x[0].startswith("Sua lane")]
+                saida.put(("Partida em andamento — boa sorte!", manter))
+            elif pendente:
+                espera_desde = espera_desde or time.time()
+                rel = montar_coach(fonte, coach, pendente if pendente != "?" else None, draft)
+                if rel is None and time.time() - espera_desde < 120:
+                    saida.put(("Preparando o resumo da partida…", []))
+                else:
+                    relatorio = rel or {"titulo": "", "secoes": [("Resumo", [
+                        "Não consegui ler as estatísticas dessa partida."])], "fala": None, "registro": None}
+                    pendente, draft, ultimo_draft = None, {}, []
+                    if relatorio.get("registro"):
+                        coach.salvar_relatorio(relatorio)
+                        analise.atualizar_recorde()
+                    if relatorio.get("fala"):
+                        voz.falar(relatorio["fala"])
+            elif relatorio:
+                saida.put(("Coach — resumo da última partida", relatorio["secoes"]))
             else:
-                out = analise.analisar(s)
-                saida.put((out["fase"], out["secoes"]))
-                for item in out["falas"]:
-                    chave, frase = item[0], item[1]
-                    ident = item[2] if len(item) > 2 else frase
-                    if frase and falados.get(chave) != ident:
-                        falados[chave] = ident
-                        voz.falar(frase)
+                saida.put(("Fora da seleção de campeões", [("Tudo pronto", [
+                    "Assim que a seleção começar, eu analiso e te falo o melhor pick.",
+                    "Quando a partida acabar, eu te passo o resumo do coach."])]))
+                falados.clear()
         except (urllib.error.URLError, ConnectionError, OSError):
             conectado = False
             if not args.simular:

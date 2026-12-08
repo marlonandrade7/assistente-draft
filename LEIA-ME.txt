@@ -7,6 +7,12 @@ O QUE ELE FAZ
 - Lê os bans do time inimigo e deduz o plano deles (ex.: baniram Soraka -> espere poke).
 - Sugere ban na sua vez de banir.
 - Depois que você trava: dica de lane (se o ADC deles te countera) e ajuste de build (anti-cura, penetração, Anjo Guardião...).
+- Durante a partida: a janelinha mantém a dica de lane e de build na tela.
+- COACH no fim da partida: nota, o que continuar fazendo e o que melhorar (farm, CS aos 10 min, mortes
+  antes dos 15 e se foram por gank, ouro contra o ADC deles, dano, participação, visão e se a build respondeu
+  às ameaças do time inimigo). Fala o resumo em voz e salva um .txt na pasta "relatorios".
+- Aprende com você: guarda seus números em historico_partidas.json, mostra sua evolução e, com 5+ partidas
+  de um campeão, usa seu desempenho com ele nas próximas sugestões de pick.
 
 COMO USAR (PC de jogo)
 1. Instale o Python (python.org), marcando "Add Python to PATH". Não precisa de mais nada.

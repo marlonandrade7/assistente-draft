@@ -1,0 +1,343 @@
+# -*- coding: utf-8 -*-
+"""
+Coach pós-partida do Assistente de Draft.
+Lê as estatísticas e a linha do tempo da partida pelo client (depois que ela acaba),
+compara com referências de ADC e com o seu próprio histórico, e monta um resumo:
+o que continuar fazendo e o que melhorar. Nunca lê nem guarda nome de jogador.
+"""
+import json
+import os
+import time
+
+# referências pra ADC (ranqueada, elo médio). Dá pra ajustar no regras.json -> "coach"
+PADRAO = {
+    "cs_min": {"otimo": 8.0, "bom": 7.0, "baixo": 6.0},
+    "cs10": {"otimo": 80, "bom": 70, "baixo": 60},
+    "mortes": {"otimo": 3, "alto": 7},
+    "kp": {"bom": 0.55, "baixo": 0.40},
+    "dano_time": {"otimo": 0.28, "baixo": 0.20},
+    "visao_min": {"bom": 0.7, "baixo": 0.4},
+    "mortes_cedo_alto": 3,
+}
+
+ITENS_PADRAO = {
+    "anticura": ["Lembrete Mortal", "Mortal Reminder", "Chamado do Carrasco", "Executioner's Calling",
+                 "Morellonomicon", "Orbe do Oblívio", "Oblivion Orb", "Chempunk", "Quimiopunk",
+                 "Thornmail", "Armadura de Espinhos", "Bramble Vest", "Colete de Espinhos"],
+    "penetracao": ["Lord Dominik", "Last Whisper", "Último Sussurro", "Cajado do Vazio", "Void Staff",
+                   "Lâmina do Rei Destruído", "Blade of The Ruined King", "Kraken", "Rompe-céu",
+                   "Tormento de Liandry", "Liandry"],
+    "defensivo": ["Anjo Guardião", "Guardian Angel", "Arco-escudo Imortal", "Immortal Shieldbow",
+                  "Ampulheta de Zhonya", "Zhonya", "Cimitarra Mercurial", "Mercurial Scimitar",
+                  "Presa de Malmortius", "Maw of Malmortius", "Véu da Banshee", "Banshee",
+                  "Fim da Razão", "Wit's End", "Dança da Morte", "Death's Dance"],
+    "resist_magica": ["Presa de Malmortius", "Maw of Malmortius", "Cimitarra Mercurial", "Mercurial Scimitar",
+                      "Véu da Banshee", "Banshee", "Fim da Razão", "Wit's End", "Passos de Mercúrio",
+                      "Mercury's Treads"],
+    "armadura": ["Botas Galvanizadas", "Plated Steelcaps", "Anjo Guardião", "Guardian Angel",
+                 "Ampulheta de Zhonya", "Zhonya", "Dança da Morte", "Death's Dance", "Randuin"],
+}
+# condição do draft -> categoria de item que respondia a ela
+COND_ITEM = {"cura": "anticura", "tanque": "penetracao", "mergulho": "defensivo",
+             "ap": "resist_magica", "ad": "armadura", "cc": "resist_magica"}
+COND_TEXTO = {"cura": "anti-cura", "tanque": "penetração", "mergulho": "item defensivo (Anjo/Arco-escudo/Zhonya)",
+              "ap": "resistência mágica", "ad": "armadura", "cc": "Passos de Mercúrio / Cimitarra"}
+FEITICOS = {21: "Barreira", 7: "Curar", 4: "Flash", 1: "Purificar", 3: "Exaustão", 6: "Fantasma",
+            14: "Incendiar", 12: "Teleporte", 32: "Teleporte"}
+FILAS_OK = {400, 420, 430, 440, 490, 480}  # alternada, solo/duo, às cegas, flex, rápida, swiftplay
+
+
+def _n(s):
+    import unicodedata, re
+    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+# ---------------------------------------------------------------- normalização dos dados
+def normalizar_historico(jogo, puuid):
+    """Formato do /lol-match-history/v1/games/{id} -> lista de jogadores + meu id."""
+    meu_pid = None
+    for ident in jogo.get("participantIdentities", []):
+        if puuid and (ident.get("player") or {}).get("puuid") == puuid:
+            meu_pid = ident.get("participantId")
+    jogadores = []
+    for p in jogo.get("participants", []):
+        s = p.get("stats", {})
+        tl = p.get("timeline", {})
+        jogadores.append({
+            "pid": p.get("participantId"), "time": p.get("teamId"), "champ": p.get("championId"),
+            "vitoria": bool(s.get("win")), "k": s.get("kills", 0), "d": s.get("deaths", 0),
+            "a": s.get("assists", 0),
+            "cs": s.get("totalMinionsKilled", 0) + s.get("neutralMinionsKilled", 0),
+            "ouro": s.get("goldEarned", 0), "dano": s.get("totalDamageDealtToChampions", 0),
+            "dano_recebido": s.get("totalDamageTaken", 0), "visao": s.get("visionScore", 0),
+            "sentinelas": s.get("wardsPlaced", 0), "sentinelas_mortas": s.get("wardsKilled", 0),
+            "controle": s.get("visionWardsBoughtInGame", 0),
+            "dano_torre": s.get("damageDealtToTurrets", 0),
+            "itens": [s.get(f"item{i}", 0) for i in range(7)],
+            "feiticos": [p.get("spell1Id"), p.get("spell2Id")],
+            "lane": tl.get("lane", ""), "funcao": tl.get("role", ""),
+        })
+    return {"id": jogo.get("gameId"), "duracao": jogo.get("gameDuration", 0), "fila": jogo.get("queueId"),
+            "jogadores": jogadores, "meu_pid": meu_pid}
+
+
+def normalizar_eog(eog):
+    """Formato do /lol-end-of-game/v1/eog-stats-block (sem linha do tempo)."""
+    jogadores, meu_pid, pid = [], None, 0
+    local = eog.get("localPlayer") or {}
+    for t in eog.get("teams", []):
+        for pl in t.get("players", []):
+            pid += 1
+            s = pl.get("stats", {})
+            if pl.get("puuid") and pl.get("puuid") == local.get("puuid"):
+                meu_pid = pid
+            elif not local.get("puuid") and pl.get("championId") == local.get("championId"):
+                meu_pid = pid
+            jogadores.append({
+                "pid": pid, "time": t.get("teamId"), "champ": pl.get("championId"),
+                "vitoria": bool(t.get("isWinningTeam")), "k": s.get("CHAMPIONS_KILLED", 0),
+                "d": s.get("NUM_DEATHS", 0), "a": s.get("ASSISTS", 0),
+                "cs": s.get("MINIONS_KILLED", 0) + s.get("NEUTRAL_MINIONS_KILLED", 0),
+                "ouro": s.get("GOLD_EARNED", 0), "dano": s.get("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", 0),
+                "dano_recebido": s.get("TOTAL_DAMAGE_TAKEN", 0), "visao": s.get("VISION_SCORE", 0),
+                "sentinelas": s.get("WARD_PLACED", 0), "sentinelas_mortas": s.get("WARD_KILLED", 0),
+                "controle": s.get("VISION_WARDS_BOUGHT_IN_GAME", 0),
+                "dano_torre": s.get("TOTAL_DAMAGE_DEALT_TO_BUILDINGS", 0),
+                "itens": pl.get("items", []), "feiticos": [pl.get("spell1Id"), pl.get("spell2Id")],
+                "lane": "", "funcao": "",
+            })
+    return {"id": eog.get("gameId"), "duracao": eog.get("gameLength", 0), "fila": eog.get("queueId"),
+            "jogadores": jogadores, "meu_pid": meu_pid}
+
+
+# ---------------------------------------------------------------- análise
+class Coach:
+    def __init__(self, regras, pasta, analise):
+        self.ref = dict(PADRAO, **(regras.get("coach", {}).get("referencias", {})))
+        itens = regras.get("coach", {}).get("itens", ITENS_PADRAO)
+        self.itens_cat = {c: [_n(x) for x in lst] for c, lst in itens.items()}
+        self.pasta = pasta
+        self.analise = analise  # pra nomes/infos de campeão e matchups
+        self.arq_hist = os.path.join(pasta, "historico_partidas.json")
+
+    # --- histórico local (só números e campeões)
+    def historico(self):
+        try:
+            with open(self.arq_hist, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return []
+
+    def _salvar_hist(self, reg):
+        h = self.historico()
+        if any(x.get("id") == reg["id"] for x in h):
+            return
+        h.append(reg)
+        with open(self.arq_hist, "w", encoding="utf-8") as f:
+            json.dump(h[-300:], f, ensure_ascii=False, indent=1)
+
+    def _cat_item(self, nome):
+        n = _n(nome)
+        return {c for c, lst in self.itens_cat.items() if any(x and x in n for x in lst)}
+
+    def _oponente(self, jg, eu):
+        inimigos = [p for p in jg["jogadores"] if p["time"] != eu["time"]]
+        for p in inimigos:
+            if p["lane"] == "BOTTOM" and p["funcao"] in ("DUO_CARRY", "CARRY"):
+                return p
+        for p in inimigos:
+            if self.analise.info(p["champ"])["chave"] in self.analise.match:
+                return p
+        return None
+
+    def _frame(self, timeline, minuto):
+        frames = (timeline or {}).get("frames", [])
+        if len(frames) > minuto:
+            return frames[minuto].get("participantFrames", {})
+        return None
+
+    def analisar(self, jg, timeline=None, draft=None, nomes_itens=None):
+        """jg: partida normalizada. draft: {"conds": {...}, "sugerido": chave, "campeao": chave}."""
+        draft = draft or {}
+        nomes_itens = nomes_itens or {}
+        eu = next((p for p in jg["jogadores"] if p["pid"] == jg["meu_pid"]), None)
+        if not eu:
+            return None
+        minutos = max(jg["duracao"] / 60.0, 1)
+        if jg["duracao"] < 300:
+            return {"titulo": "Partida curta (remake)", "secoes": [], "fala": None, "registro": None}
+        info = self.analise.info(eu["champ"])
+        meu_nome = self.analise.nome(info["chave"])
+        time_meu = [p for p in jg["jogadores"] if p["time"] == eu["time"]]
+        abates_time = sum(p["k"] for p in time_meu) or 1
+        dano_time = sum(p["dano"] for p in time_meu) or 1
+        kp = (eu["k"] + eu["a"]) / abates_time
+        parte_dano = eu["dano"] / dano_time
+        cs_min = eu["cs"] / minutos
+        visao_min = eu["visao"] / minutos
+        kda = (eu["k"] + eu["a"]) / max(eu["d"], 1)
+        opo = self._oponente(jg, eu)
+        R = self.ref
+        bom, ruim = [], []  # (peso, texto)
+
+        # farm
+        if cs_min >= R["cs_min"]["otimo"]:
+            bom.append((3, f"Farm excelente: {cs_min:.1f} CS/min."))
+        elif cs_min >= R["cs_min"]["bom"]:
+            bom.append((2, f"Farm bom: {cs_min:.1f} CS/min."))
+        elif cs_min < R["cs_min"]["baixo"]:
+            ruim.append((3, f"Farm baixo: {cs_min:.1f} CS/min (meta de ADC é 7+). No meio do jogo, "
+                            "pegue as waves do lado antes de ir pra luta e volte pra base depois de farmar."))
+        # linha do tempo: CS@10, diferença pro oponente, mortes cedo
+        cs10 = dif_cs10 = dif_ouro15 = None
+        f10, f15 = self._frame(timeline, 10), self._frame(timeline, 15)
+        if f10:
+            me10 = f10.get(str(eu["pid"]), {})
+            cs10 = me10.get("minionsKilled", 0) + me10.get("jungleMinionsKilled", 0)
+            if opo:
+                op10 = f10.get(str(opo["pid"]), {})
+                dif_cs10 = cs10 - (op10.get("minionsKilled", 0) + op10.get("jungleMinionsKilled", 0))
+            if cs10 >= R["cs10"]["otimo"]:
+                bom.append((2, f"Lane muito bem farmada: {cs10} CS aos 10 min."))
+            elif cs10 < R["cs10"]["baixo"]:
+                ruim.append((2, f"Só {cs10} CS aos 10 min (meta: 70+). Treine last hit sob torre e não perca wave pra trocar."))
+        if f15 and opo:
+            dif_ouro15 = (f15.get(str(eu["pid"]), {}).get("totalGold", 0)
+                          - f15.get(str(opo["pid"]), {}).get("totalGold", 0))
+        opo_nome = self.analise.info(opo["champ"])["nome"] if opo else None
+        if opo and dif_ouro15 is not None:
+            if dif_ouro15 >= 800:
+                bom.append((3, f"Ganhou a lane: +{dif_ouro15} de ouro sobre o {opo_nome} aos 15 min."))
+            elif dif_ouro15 <= -800:
+                ruim.append((3, f"Perdeu a lane: {dif_ouro15} de ouro contra o {opo_nome} aos 15 min."))
+        elif opo and dif_cs10 is not None and abs(dif_cs10) >= 15:
+            (bom if dif_cs10 > 0 else ruim).append((2, f"{'+' if dif_cs10 > 0 else ''}{dif_cs10} CS contra o {opo_nome} aos 10 min."))
+
+        mortes_cedo = gank = 0
+        if timeline:
+            for fr in timeline.get("frames", []):
+                for ev in fr.get("events", []):
+                    if ev.get("type") == "CHAMPION_KILL" and ev.get("victimId") == eu["pid"] \
+                            and ev.get("timestamp", 0) <= 15 * 60000:
+                        mortes_cedo += 1
+                        if len(ev.get("assistingParticipantIds") or []) >= 1:
+                            gank += 1
+        if mortes_cedo >= R["mortes_cedo_alto"]:
+            txt = f"{mortes_cedo} mortes antes dos 15 min"
+            if gank >= 2:
+                txt += f", {gank} delas com 2+ inimigos (gank/roam). Olhe o mapa a cada wave, ward no rio e recue quando o jungle deles sumir."
+            else:
+                txt += ". Trocas ruins no 2x2: respeite os níveis de poder (2, 3 e 6) e o pico do adversário."
+            ruim.append((4, txt))
+        # mortes no geral
+        if eu["d"] <= R["mortes"]["otimo"] and minutos >= 20:
+            bom.append((3, f"Morreu pouco ({eu['d']}x): posicionamento seguro."))
+        elif eu["d"] >= R["mortes"]["alto"]:
+            ruim.append((3, f"Morreu {eu['d']}x. ADC morto não dá dano: lute atrás da sua frontline e "
+                            "guarde o flash pra quem pular em você."))
+        # participação e dano
+        if kp >= R["kp"]["bom"]:
+            bom.append((2, f"Participou de {kp:.0%} dos abates do time."))
+        elif kp < R["kp"]["baixo"] and minutos >= 20:
+            ruim.append((2, f"Participação baixa nos abates ({kp:.0%}). Acompanhe o time nos objetivos (dragão, Arauto, Barão)."))
+        if parte_dano >= R["dano_time"]["otimo"]:
+            bom.append((3, f"Carregou no dano: {parte_dano:.0%} do dano do time em campeões."))
+        elif parte_dano < R["dano_time"]["baixo"]:
+            ruim.append((3, f"Dano baixo pra ADC ({parte_dano:.0%} do time). Procure bater no alvo mais perto, com segurança, nas lutas."))
+        # visão
+        if visao_min >= R["visao_min"]["bom"]:
+            bom.append((1, f"Boa visão ({eu['visao']} de placar de visão)."))
+        elif visao_min < R["visao_min"]["baixo"]:
+            dica = "Use o trinket sempre que estiver pronto"
+            if eu["controle"] == 0:
+                dica += " e compre pelo menos 1 sentinela de controle por back"
+            ruim.append((1, f"Visão baixa ({eu['visao']}). {dica}."))
+        # torres
+        if eu["dano_torre"] >= 4000 and minutos >= 20:
+            bom.append((1, f"Boa pressão em torre ({eu['dano_torre']} de dano em estruturas)."))
+
+        # itens x dicas do draft
+        conds = draft.get("conds") or {}
+        cats = set()
+        for iid in eu["itens"]:
+            if iid:
+                cats |= self._cat_item(nomes_itens.get(iid, ""))
+        if nomes_itens and minutos >= 20:
+            for cond, motivo in conds.items():
+                cat = COND_ITEM.get(cond)
+                if not cat:
+                    continue
+                if cat in cats:
+                    bom.append((2, f"Build certa: comprou {COND_TEXTO[cond]}, {motivo}."))
+                else:
+                    ruim.append((2, f"Faltou {COND_TEXTO[cond]}: {motivo}."))
+        if "mergulho" in conds and 7 in eu["feiticos"] and 21 not in eu["feiticos"]:
+            ruim.append((1, "Contra tanto assassino, Barreira costuma ser melhor que Curar."))
+
+        # o pick
+        sug = draft.get("sugerido")
+        if sug and sug != info["chave"]:
+            ruim.append((0.5, f"O assistente sugeria {self.analise.nome(sug)}; você foi de {meu_nome}."))
+
+        # histórico e tendência
+        hist = self.historico()
+        reg = {"id": jg["id"], "data": time.strftime("%Y-%m-%d %H:%M"), "campeao": info["chave"],
+               "vitoria": eu["vitoria"], "k": eu["k"], "d": eu["d"], "a": eu["a"],
+               "cs_min": round(cs_min, 2), "cs10": cs10, "kp": round(kp, 3),
+               "dano_time": round(parte_dano, 3), "visao_min": round(visao_min, 2),
+               "minutos": round(minutos, 1), "oponente": opo and self.analise.info(opo["champ"])["chave"]}
+        tendencia = []
+        ult = [h for h in hist if h.get("id") != jg["id"]][-10:]
+        if len(ult) >= 3:
+            med = lambda k: sum(h[k] for h in ult if h.get(k) is not None) / max(1, sum(1 for h in ult if h.get(k) is not None))
+            for chave, rotulo, fmt in (("cs_min", "CS/min", "{:.1f}"), ("dano_time", "parte do dano", "{:.0%}")):
+                m = med(chave)
+                if m and reg[chave] >= m * 1.1:
+                    tendencia.append(f"{rotulo} acima da sua média recente ({fmt.format(reg[chave])} vs {fmt.format(m)}).")
+                elif m and reg[chave] <= m * 0.9:
+                    tendencia.append(f"{rotulo} abaixo da sua média recente ({fmt.format(reg[chave])} vs {fmt.format(m)}).")
+            vit = sum(1 for h in ult if h["vitoria"])
+            tendencia.append(f"Últimas {len(ult)} antes desta: {vit}V {len(ult) - vit}D.")
+        com_champ = [h for h in hist if h.get("campeao") == info["chave"] and h.get("id") != jg["id"]] + [reg]
+        if len(com_champ) >= 3:
+            v = sum(1 for h in com_champ if h["vitoria"])
+            tendencia.append(f"Com {meu_nome}: {v}V {len(com_champ) - v}D no seu histórico.")
+        self._salvar_hist(reg)
+
+        # nota (só pra dar um norte)
+        pontos = sum(p for p, _ in bom) - sum(p for p, _ in ruim) + (1.5 if eu["vitoria"] else 0)
+        nota = "S" if pontos >= 9 else "A" if pontos >= 5 else "B" if pontos >= 1 else "C" if pontos >= -4 else "D"
+        bom.sort(key=lambda x: -x[0])
+        ruim.sort(key=lambda x: -x[0])
+        res = "Vitória" if eu["vitoria"] else "Derrota"
+        titulo = (f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}), "
+                  f"{int(minutos)} min — nota {nota}")
+        secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else []))]
+        if bom:
+            secoes.append(("✅ Continue fazendo", [t for _, t in bom[:4]]))
+        if ruim:
+            secoes.append(("🎯 Pra melhorar", [t for _, t in ruim[:4]]))
+        if tendencia:
+            secoes.append(("📈 Sua evolução", tendencia))
+        fala = f"{res} de {self.analise.falar_nome(info['chave'])}, nota {nota}."
+        if bom:
+            fala += " Continue: " + bom[0][1].split(":")[0].rstrip(".") + "."
+        if ruim:
+            import re
+            frase = re.sub(r"\s*\([^)]*\)", "", ruim[0][1].split(".")[0]).replace("2+", "dois ou mais")
+            fala += " Pra melhorar: " + frase + "."
+        return {"titulo": titulo, "secoes": secoes, "fala": fala, "registro": reg}
+
+    def salvar_relatorio(self, rel):
+        pasta = os.path.join(self.pasta, "relatorios")
+        os.makedirs(pasta, exist_ok=True)
+        reg = rel["registro"] or {}
+        nome = time.strftime("%Y-%m-%d_%H%M") + "_" + (reg.get("campeao") or "partida") + ".txt"
+        with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
+            for titulo, linhas in rel["secoes"]:
+                f.write(titulo + "\n")
+                for l in linhas:
+                    f.write("  - " + l + "\n")
+                f.write("\n")
+        return nome

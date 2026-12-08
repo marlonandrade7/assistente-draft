@@ -1,0 +1,6 @@
+historico_partidas.json
+relatorios/
+__pycache__/
+build/
+dist/
+*.spec
