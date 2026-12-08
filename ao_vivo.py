@@ -5,10 +5,12 @@ Mostra só o que você já vê no TAB/tela de carregamento: runas, feitiços e i
 Com isso dá dicas de lane pelas runas do ADC/suporte deles e ajusta a build conforme o que eles compram.
 """
 import json
+import os
 import re
 import ssl
 import time
 import unicodedata
+import sys
 import urllib.request
 
 URL = "https://127.0.0.1:2999/liveclientdata/allgamedata"
@@ -90,6 +92,21 @@ class AoVivo:
         self.cooldown = {}
         self.morto = False
         self.nivel = 0
+        self.log = None
+
+    def _registrar(self, t, texto):
+        """Guarda o que o jogo mandou e o que a assistente falou em logs/partida_*.txt,
+        pra dar pra entender depois por que ela falou alguma coisa."""
+        try:
+            if not self.log:
+                base = os.path.dirname(os.path.abspath(sys.argv[0] if getattr(sys, "frozen", False) else __file__))
+                pasta = os.path.join(base, "logs")
+                os.makedirs(pasta, exist_ok=True)
+                self.log = os.path.join(pasta, time.strftime("partida_%Y-%m-%d_%H-%M.txt"))
+            with open(self.log, "a", encoding="utf-8") as f:
+                f.write(f"[{_mmss(t)}] {texto}\n")
+        except Exception:
+            pass
 
     def _pode(self, chave, segundos):
         agora = time.time()
@@ -289,6 +306,7 @@ class AoVivo:
             if eid <= self.ultimo_evento:
                 continue
             self.ultimo_evento = eid
+            self._registrar(ev.get("EventTime", t), "evento " + json.dumps(ev, ensure_ascii=False))
             if pular:
                 continue
             nome = ev.get("EventName")
@@ -302,13 +320,9 @@ class AoVivo:
                     falas.append((2, f"{vit.get('championName', 'A bot deles')} caiu. Empurra a wave e pressiona a torre."))
             elif nome == "Ace":
                 if ev.get("AcingTeam") == meu_time:
-                    if t >= prox_barao:
-                        dica = "Hora do Barão!"
-                    elif t >= prox_drag:
-                        dica = f"Hora do {nome_drag.lower()}!"
-                    else:
-                        dica = "Empurra e derruba torre."
-                    falas.append((1, f"Ace! Time deles todo morto. {dica}"))
+                    # não afirma que o objetivo está vivo: o tempo é só estimativa pelo kill feed
+                    falas.append((1, "Ace! Time deles todo morto. Se tiver dragão ou Barão no mapa, "
+                                     "é a hora; se não, derruba torre."))
                 else:
                     falas.append((1, "Tomamos ace. Defende a base e espera o time voltar."))
             elif nome == "DragonKill":
@@ -392,4 +406,6 @@ class AoVivo:
         linhas = [f"{nome_drag}: {situacao(prox_drag)}",
                   f"Barão: {situacao(prox_barao)}",
                   f"Dragões: nós {drag[True]} × {drag[False]} eles"]
+        for p, f in falas:
+            self._registrar(t, f"falou: {f}   (dragão em {_mmss(prox_drag)}, barão em {_mmss(prox_barao)})")
         return {"secoes": [("Objetivos", linhas)], "falas": falas}

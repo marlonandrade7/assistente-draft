@@ -5,3 +5,4 @@ build/
 dist/
 *.spec
 cache_voz/
+logs/

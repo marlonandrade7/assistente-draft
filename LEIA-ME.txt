@@ -45,6 +45,8 @@ Alertas urgentes furam a fila da voz e frases que perderam o momento são descar
 No config.json: "assistente_ao_vivo" liga/desliga tudo isso, "aviso_vida_baixa" (true/false)
 e "aviso_ouro" (a partir de quanto ouro ela lembra de voltar pra base; 0 desliga).
 Os tempos dos objetivos ficam no regras.json ("objetivos"), pra dar pra corrigir se a Riot mudar.
+Cada partida gera um arquivo na pasta "logs" com o que o jogo informou e o que ela falou (pra investigar
+quando ela falar algo estranho).
 
 PERSONALIZAR (bloco de notas)
 - config.json: seu pool, favoritos (ganham um empurrãozinho), apelidos ("Ziggs": "Michelle"),
