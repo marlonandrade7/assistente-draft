@@ -805,6 +805,17 @@ class Janela:
     def _arrastar(self, e):
         self.root.geometry(f"+{e.x_root - self._x}+{e.y_root - self._y}")
 
+    def trazer_pra_frente(self):
+        """Quando o jogo fecha, o client do LoL volta por cima e a janelinha (que não tem
+        ícone na barra de tarefas) fica escondida atrás dele. Liga e desliga o 'sempre no
+        topo' pra ela voltar pra frente, sem roubar o foco do teclado."""
+        try:
+            self.root.attributes("-topmost", False)
+            self.root.attributes("-topmost", True)
+            self.root.lift()
+        except Exception:
+            pass
+
     def minimizar(self):
         self.minimizada = not self.minimizada
         self.root.geometry("390x30" if self.minimizada else "390x470")
@@ -820,7 +831,7 @@ class Janela:
         for titulo, linhas in secoes:
             self.txt.insert("end", titulo + "\n", "h")
             for l in linhas:
-                self.txt.insert("end", "• " + l + "\n")
+                self.txt.insert("end", "• " + str(l) + "\n")
         self.txt.config(state="disabled")
 
 
@@ -978,16 +989,30 @@ def main():
     else:
         jan = Janela(voz)
         ultimo = [None]
+        ultimo_topo = [0.0]
 
         def atualizar():
             try:
                 while True:
                     fase, secoes = saida.get_nowait()
                     if (fase, secoes) != ultimo[0]:
+                        mudou_fase = not ultimo[0] or ultimo[0][0] != fase
                         ultimo[0] = (fase, secoes)
                         jan.mostrar(fase, secoes)
+                        # partida acabou / resumo chegou: garante que a janela apareça
+                        if mudou_fase and not fase.startswith("Partida em andamento"):
+                            jan.trazer_pra_frente()
             except queue.Empty:
                 pass
+            except Exception as e:
+                # um erro ao desenhar não pode congelar a janela pra sempre
+                print("Erro ao atualizar a janela:", e)
+            # fora da partida, a cada 3 s reafirma o 'sempre no topo' (dentro do jogo não,
+            # pra não atrapalhar a tela cheia)
+            fase_atual = ultimo[0][0] if ultimo[0] else ""
+            if not fase_atual.startswith("Partida em andamento") and time.time() - ultimo_topo[0] >= 3:
+                ultimo_topo[0] = time.time()
+                jan.trazer_pra_frente()
             jan.root.after(300, atualizar)
 
         atualizar()
