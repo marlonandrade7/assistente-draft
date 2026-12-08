@@ -1,0 +1,1069 @@
+{
+ "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
+ "versao": "2026-12-08",
+ "matchups": {
+  "Aphelios": {
+   "ganha": [
+    "Kog'Maw",
+    "Twitch",
+    "Ziggs"
+   ],
+   "perde": [
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Ezreal",
+    "Jhin",
+    "Kai'Sa",
+    "Kalista",
+    "Lucian",
+    "Miss Fortune",
+    "Samira",
+    "Tristana",
+    "Varus",
+    "Xayah",
+    "Zeri"
+   ]
+  },
+  "Ashe": {
+   "ganha": [
+    "Aphelios",
+    "Jinx",
+    "Kai'Sa",
+    "Kog'Maw",
+    "Nilah",
+    "Tristana",
+    "Twitch",
+    "Vayne",
+    "Yunara",
+    "Zeri"
+   ],
+   "perde": [
+    "Draven",
+    "Kalista",
+    "Lucian"
+   ]
+  },
+  "Caitlyn": {
+   "ganha": [
+    "Aphelios",
+    "Ezreal",
+    "Jinx",
+    "Kalista",
+    "Kog'Maw",
+    "Miss Fortune",
+    "Nilah",
+    "Senna",
+    "Sivir",
+    "Smolder",
+    "Tristana",
+    "Twitch",
+    "Vayne",
+    "Xayah",
+    "Yunara",
+    "Zeri"
+   ],
+   "perde": [
+    "Draven",
+    "Samira"
+   ]
+  },
+  "Draven": {
+   "ganha": [
+    "Aphelios",
+    "Ashe",
+    "Caitlyn",
+    "Ezreal",
+    "Jhin",
+    "Jinx",
+    "Kog'Maw",
+    "Lucian",
+    "Miss Fortune",
+    "Samira",
+    "Senna",
+    "Sivir",
+    "Smolder",
+    "Tristana",
+    "Twitch",
+    "Varus",
+    "Vayne",
+    "Yunara",
+    "Zeri"
+   ],
+   "perde": [
+    "Kalista",
+    "Nilah"
+   ]
+  },
+  "Ezreal": {
+   "ganha": [
+    "Aphelios",
+    "Jinx",
+    "Kog'Maw",
+    "Nilah",
+    "Senna",
+    "Smolder"
+   ],
+   "perde": [
+    "Caitlyn",
+    "Draven",
+    "Lucian",
+    "Miss Fortune",
+    "Sivir",
+    "Tristana"
+   ]
+  },
+  "Jhin": {
+   "ganha": [
+    "Aphelios",
+    "Kai'Sa",
+    "Kog'Maw",
+    "Smolder",
+    "Twitch",
+    "Vayne",
+    "Yunara"
+   ],
+   "perde": [
+    "Draven",
+    "Kalista",
+    "Lucian",
+    "Samira"
+   ]
+  },
+  "Jinx": {
+   "ganha": [
+    "Kog'Maw",
+    "Senna",
+    "Ziggs"
+   ],
+   "perde": [
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Ezreal",
+    "Kai'Sa",
+    "Kalista",
+    "Lucian",
+    "Miss Fortune",
+    "Nilah",
+    "Samira",
+    "Tristana",
+    "Varus",
+    "Zeri"
+   ]
+  },
+  "Kai'Sa": {
+   "ganha": [
+    "Aphelios",
+    "Jinx",
+    "Kog'Maw",
+    "Senna",
+    "Smolder",
+    "Twitch",
+    "Ziggs"
+   ],
+   "perde": [
+    "Ashe",
+    "Jhin",
+    "Varus",
+    "Vayne",
+    "Xayah"
+   ]
+  },
+  "Kalista": {
+   "ganha": [
+    "Aphelios",
+    "Ashe",
+    "Draven",
+    "Jhin",
+    "Jinx",
+    "Kog'Maw",
+    "Miss Fortune",
+    "Samira",
+    "Senna",
+    "Sivir",
+    "Smolder",
+    "Twitch"
+   ],
+   "perde": [
+    "Caitlyn",
+    "Varus",
+    "Ziggs"
+   ]
+  },
+  "Kog'Maw": {
+   "ganha": [
+    "Senna"
+   ],
+   "perde": [
+    "Aphelios",
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Ezreal",
+    "Jhin",
+    "Jinx",
+    "Kai'Sa",
+    "Kalista",
+    "Lucian",
+    "Miss Fortune",
+    "Nilah",
+    "Samira",
+    "Tristana",
+    "Varus",
+    "Vayne",
+    "Xayah",
+    "Yunara",
+    "Zeri"
+   ]
+  },
+  "Lucian": {
+   "ganha": [
+    "Aphelios",
+    "Ashe",
+    "Ezreal",
+    "Jhin",
+    "Jinx",
+    "Kog'Maw",
+    "Miss Fortune",
+    "Samira",
+    "Senna",
+    "Sivir",
+    "Smolder",
+    "Twitch",
+    "Varus",
+    "Xayah",
+    "Zeri",
+    "Ziggs"
+   ],
+   "perde": [
+    "Draven",
+    "Nilah"
+   ]
+  },
+  "Miss Fortune": {
+   "ganha": [
+    "Aphelios",
+    "Ezreal",
+    "Jinx",
+    "Kog'Maw",
+    "Senna",
+    "Smolder"
+   ],
+   "perde": [
+    "Caitlyn",
+    "Draven",
+    "Kalista",
+    "Lucian",
+    "Nilah",
+    "Samira"
+   ]
+  },
+  "Nilah": {
+   "ganha": [
+    "Draven",
+    "Jinx",
+    "Kog'Maw",
+    "Lucian",
+    "Miss Fortune",
+    "Samira",
+    "Twitch"
+   ],
+   "perde": [
+    "Ashe",
+    "Caitlyn",
+    "Ezreal",
+    "Varus",
+    "Xayah",
+    "Ziggs"
+   ]
+  },
+  "Samira": {
+   "ganha": [
+    "Aphelios",
+    "Caitlyn",
+    "Jhin",
+    "Jinx",
+    "Kog'Maw",
+    "Miss Fortune",
+    "Senna",
+    "Smolder",
+    "Twitch",
+    "Yunara"
+   ],
+   "perde": [
+    "Draven",
+    "Kalista",
+    "Lucian",
+    "Nilah",
+    "Sivir",
+    "Varus",
+    "Xayah",
+    "Ziggs"
+   ]
+  },
+  "Senna": {
+   "ganha": [
+    "Ziggs"
+   ],
+   "perde": [
+    "Caitlyn",
+    "Draven",
+    "Ezreal",
+    "Jinx",
+    "Kai'Sa",
+    "Kalista",
+    "Kog'Maw",
+    "Lucian",
+    "Miss Fortune",
+    "Samira",
+    "Sivir",
+    "Smolder",
+    "Tristana",
+    "Twitch",
+    "Vayne",
+    "Yunara"
+   ]
+  },
+  "Sivir": {
+   "ganha": [
+    "Ezreal",
+    "Samira",
+    "Senna",
+    "Smolder",
+    "Varus",
+    "Ziggs"
+   ],
+   "perde": [
+    "Caitlyn",
+    "Draven",
+    "Kalista",
+    "Lucian"
+   ]
+  },
+  "Smolder": {
+   "ganha": [
+    "Senna",
+    "Ziggs"
+   ],
+   "perde": [
+    "Caitlyn",
+    "Draven",
+    "Ezreal",
+    "Jhin",
+    "Kai'Sa",
+    "Kalista",
+    "Lucian",
+    "Miss Fortune",
+    "Samira",
+    "Sivir",
+    "Tristana",
+    "Twitch",
+    "Varus",
+    "Vayne",
+    "Xayah",
+    "Yunara"
+   ]
+  },
+  "Tristana": {
+   "ganha": [
+    "Aphelios",
+    "Ezreal",
+    "Jinx",
+    "Kog'Maw",
+    "Senna",
+    "Smolder",
+    "Twitch"
+   ],
+   "perde": [
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Varus"
+   ]
+  },
+  "Twitch": {
+   "ganha": [
+    "Senna",
+    "Smolder",
+    "Ziggs"
+   ],
+   "perde": [
+    "Aphelios",
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Jhin",
+    "Kai'Sa",
+    "Kalista",
+    "Lucian",
+    "Nilah",
+    "Samira",
+    "Tristana",
+    "Zeri"
+   ]
+  },
+  "Varus": {
+   "ganha": [
+    "Aphelios",
+    "Jinx",
+    "Kai'Sa",
+    "Kalista",
+    "Kog'Maw",
+    "Nilah",
+    "Samira",
+    "Smolder",
+    "Tristana",
+    "Vayne",
+    "Xayah"
+   ],
+   "perde": [
+    "Draven",
+    "Lucian",
+    "Sivir"
+   ]
+  },
+  "Vayne": {
+   "ganha": [
+    "Kai'Sa",
+    "Kog'Maw",
+    "Senna",
+    "Smolder"
+   ],
+   "perde": [
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Jhin",
+    "Varus"
+   ]
+  },
+  "Xayah": {
+   "ganha": [
+    "Aphelios",
+    "Kai'Sa",
+    "Kog'Maw",
+    "Nilah",
+    "Samira",
+    "Smolder"
+   ],
+   "perde": [
+    "Caitlyn",
+    "Lucian",
+    "Varus"
+   ]
+  },
+  "Yunara": {
+   "ganha": [
+    "Kog'Maw",
+    "Senna",
+    "Smolder"
+   ],
+   "perde": [
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Jhin",
+    "Samira"
+   ]
+  },
+  "Zeri": {
+   "ganha": [
+    "Aphelios",
+    "Jinx",
+    "Kog'Maw",
+    "Twitch"
+   ],
+   "perde": [
+    "Ashe",
+    "Caitlyn",
+    "Draven",
+    "Lucian"
+   ]
+  },
+  "Ziggs": {
+   "ganha": [
+    "Kalista",
+    "Nilah",
+    "Samira"
+   ],
+   "perde": [
+    "Aphelios",
+    "Jinx",
+    "Kai'Sa",
+    "Lucian",
+    "Senna",
+    "Sivir",
+    "Smolder",
+    "Twitch"
+   ]
+  }
+ },
+ "perfis": {
+  "Aphelios": {
+   "tipo": "AD",
+   "tags": [
+    "hipercarry",
+    "imovel",
+    "precisa_peel",
+    "teamfight",
+    "escala"
+   ],
+   "dica": "Sobreviva à lane; o valor dele é na teamfight com R + Infernum/Crescendum.",
+   "suportes": "Thresh, Lulu, Rell, Nautilus"
+  },
+  "Ashe": {
+   "tipo": "AD",
+   "tags": [
+    "utilidade",
+    "engage_proprio",
+    "alcance",
+    "teamfight",
+    "kite"
+   ],
+   "dica": "Poke com W, mantenha o slow do passivo e use o R pra iniciar ou pegar quem foge.",
+   "suportes": "Braum, Leona, Rakan"
+  },
+  "Caitlyn": {
+   "tipo": "AD",
+   "tags": [
+    "alcance",
+    "lane_forte",
+    "blind_seguro",
+    "poke",
+    "cerco"
+   ],
+   "dica": "Abuse o alcance pra farmar headshots; arme trap em quem levar CC do suporte.",
+   "suportes": "Lux, Morgana, Karma, Zyra"
+  },
+  "Draven": {
+   "tipo": "AD",
+   "tags": [
+    "lane_forte",
+    "all_in",
+    "snowball"
+   ],
+   "dica": "Pegue o lead cedo e espalhe a passiva; se atrasar, ele perde muito valor.",
+   "suportes": "Thresh, Leona, Blitzcrank"
+  },
+  "Ezreal": {
+   "tipo": "AD",
+   "tags": [
+    "poke",
+    "autoprotecao",
+    "blind_seguro",
+    "seguro"
+   ],
+   "dica": "Jogue de Q e fique seguro; o E é seu flash extra, não gaste à toa.",
+   "suportes": "Karma, Lux, Bard, Yuumi"
+  },
+  "Jhin": {
+   "tipo": "AD",
+   "tags": [
+    "alcance",
+    "utilidade",
+    "poke",
+    "teamfight"
+   ],
+   "dica": "Raiz no W em quem o suporte marcou; guarde o 4º tiro pra trocas.",
+   "suportes": "Zyra, Thresh, Nautilus"
+  },
+  "Jinx": {
+   "tipo": "AD",
+   "tags": [
+    "hipercarry",
+    "imovel",
+    "reset",
+    "teamfight",
+    "cerco",
+    "escala"
+   ],
+   "dica": "Farme com calma; depois do primeiro takedown na teamfight ela vira máquina.",
+   "suportes": "Lulu, Thresh, Nami, Milio"
+  },
+  "Kai'Sa": {
+   "tipo": "MISTO",
+   "tags": [
+    "mergulho",
+    "all_in",
+    "autoprotecao",
+    "dano_misto"
+   ],
+   "dica": "Jogue em volta dos evolves; entre com R quando o suporte prender alguém.",
+   "suportes": "Nautilus, Alistar, Leona, Rell"
+  },
+  "Kalista": {
+   "tipo": "AD",
+   "tags": [
+    "lane_forte",
+    "all_in",
+    "combo_engage",
+    "autoprotecao"
+   ],
+   "dica": "Lute o tempo todo na lane; o R salva e engaja com suporte tanque.",
+   "suportes": "Thresh, Rell, Alistar, Renata"
+  },
+  "Kog'Maw": {
+   "tipo": "AD",
+   "tags": [
+    "hipercarry",
+    "imovel",
+    "precisa_peel",
+    "anti_tanque",
+    "escala"
+   ],
+   "dica": "Lane fraca: segure farme. Precisa de peel; com Lulu ele derrete tanque.",
+   "suportes": "Lulu, Milio, Braum, Yuumi"
+  },
+  "Lucian": {
+   "tipo": "AD",
+   "tags": [
+    "lane_forte",
+    "all_in",
+    "combo_encantador",
+    "autoprotecao"
+   ],
+   "dica": "Troque curto com a passiva e saia; pressione a wave pra roamar cedo.",
+   "suportes": "Nami, Braum, Milio"
+  },
+  "Miss Fortune": {
+   "tipo": "AD",
+   "tags": [
+    "lane_forte",
+    "teamfight",
+    "combo_engage",
+    "imovel"
+   ],
+   "dica": "Q no minion que mata pra pegar o campeão; R em quem está preso no CC.",
+   "suportes": "Leona, Nautilus, Amumu"
+  },
+  "Nilah": {
+   "tipo": "AD",
+   "tags": [
+    "all_in",
+    "combo_engage",
+    "anti_autoataque"
+   ],
+   "dica": "Precisa de engage; o W anula autoataque. Sofre contra poke de longe.",
+   "suportes": "Taric, Leona, Rakan"
+  },
+  "Samira": {
+   "tipo": "AD",
+   "tags": [
+    "all_in",
+    "combo_engage",
+    "reset",
+    "autoprotecao"
+   ],
+   "dica": "Siga o engage do suporte; W bloqueia projéteis (inclusive ults).",
+   "suportes": "Rell, Leona, Nautilus, Alistar"
+  },
+  "Senna": {
+   "tipo": "AD",
+   "tags": [
+    "alcance",
+    "utilidade",
+    "escala",
+    "poke"
+   ],
+   "dica": "Junte almas e mantenha a distância; o W e o R ajudam o time inteiro.",
+   "suportes": "Tahm Kench, Braum"
+  },
+  "Sivir": {
+   "tipo": "AD",
+   "tags": [
+    "utilidade",
+    "cerco",
+    "teamfight",
+    "autoprotecao",
+    "seguro"
+   ],
+   "dica": "Use o E pra anular poke e engage; o R ajuda o time a entrar ou fugir.",
+   "suportes": "Karma, Lulu, Yuumi"
+  },
+  "Smolder": {
+   "tipo": "AD",
+   "tags": [
+    "escala",
+    "poke",
+    "imovel",
+    "precisa_peel"
+   ],
+   "dica": "Stacke com Q em tudo; aos 225 stacks o Q começa a queimar e ele vira carry.",
+   "suportes": "Lulu, Milio, Braum, Bard"
+  },
+  "Tristana": {
+   "tipo": "AD",
+   "tags": [
+    "all_in",
+    "combo_engage",
+    "reset",
+    "cerco",
+    "autoprotecao"
+   ],
+   "dica": "W reseta em kill/assist; ganha alcance com o level, então escala bem.",
+   "suportes": "Leona, Nautilus, Rakan, Lulu"
+  },
+  "Twitch": {
+   "tipo": "AD",
+   "tags": [
+    "hipercarry",
+    "escala",
+    "emboscada",
+    "anti_tanque"
+   ],
+   "dica": "Lane fraca; ganha com Q pra emboscar e R em teamfight bem posicionado.",
+   "suportes": "Lulu, Yuumi, Thresh"
+  },
+  "Varus": {
+   "tipo": "AD",
+   "tags": [
+    "poke",
+    "alcance",
+    "utilidade",
+    "anti_all_in"
+   ],
+   "dica": "Poke de Q carregado; o R prende e espalha, ótimo contra all-in.",
+   "suportes": "Lux, Karma, Thresh, Morgana"
+  },
+  "Vayne": {
+   "tipo": "AD",
+   "tags": [
+    "anti_tanque",
+    "hipercarry",
+    "duelista",
+    "autoprotecao",
+    "escala"
+   ],
+   "dica": "Sobreviva à lane; o E prende na parede e o W derrete tanques.",
+   "suportes": "Lulu, Milio, Nami"
+  },
+  "Xayah": {
+   "tipo": "AD",
+   "tags": [
+    "autoprotecao",
+    "teamfight",
+    "anti_all_in",
+    "combo_rakan"
+   ],
+   "dica": "O R deixa ela intocável: use pra esquivar engage e ult inimiga.",
+   "suportes": "Rakan, Nautilus, Thresh"
+  },
+  "Yunara": {
+   "tipo": "AD",
+   "tags": [
+    "hipercarry",
+    "escala",
+    "anti_tanque"
+   ],
+   "dica": "Escala bem com itens on-hit; segure a lane e brilhe na teamfight.",
+   "suportes": "Lulu, Milio, Braum"
+  },
+  "Zeri": {
+   "tipo": "AD",
+   "tags": [
+    "escala",
+    "autoprotecao",
+    "kite",
+    "combo_encantador"
+   ],
+   "dica": "Farma ruim no começo; depois kita muito com E sobre paredes e R.",
+   "suportes": "Yuumi, Lulu, Milio"
+  },
+  "Ziggs": {
+   "tipo": "AP",
+   "tags": [
+    "poke",
+    "cerco",
+    "alcance",
+    "dano_ap",
+    "anti_all_in"
+   ],
+   "dica": "Empurre e destrua torres; mantenha distância de quem dá all-in.",
+   "suportes": "Karma, Brand, Morgana"
+  }
+ },
+ "grupos": {
+  "encantador": [
+   "Lulu",
+   "Milio",
+   "Yuumi",
+   "Nami",
+   "Janna",
+   "Sona",
+   "Soraka",
+   "Karma",
+   "Seraphine",
+   "Renata Glasc",
+   "Taric"
+  ],
+  "engage": [
+   "Leona",
+   "Nautilus",
+   "Rell",
+   "Alistar",
+   "Thresh",
+   "Blitzcrank",
+   "Pyke",
+   "Rakan",
+   "Malphite",
+   "Amumu",
+   "Sejuani",
+   "Zac",
+   "Jarvan IV",
+   "Vi",
+   "Ornn",
+   "Sion",
+   "Maokai",
+   "Wukong",
+   "Diana",
+   "Gragas",
+   "Kennen",
+   "Orianna",
+   "Galio",
+   "Rumble",
+   "Lillia",
+   "Poppy",
+   "Skarner",
+   "Braum"
+  ],
+  "poke": [
+   "Xerath",
+   "Vel'Koz",
+   "Lux",
+   "Ziggs",
+   "Varus",
+   "Jayce",
+   "Zoe",
+   "Hwei",
+   "Brand",
+   "Zyra",
+   "Caitlyn",
+   "Ezreal",
+   "Jhin",
+   "Senna",
+   "Nidalee",
+   "Kennen",
+   "Corki",
+   "Smolder",
+   "Mel",
+   "Seraphine",
+   "Karma",
+   "Syndra",
+   "Aurelion Sol",
+   "Heimerdinger",
+   "Lissandra"
+  ],
+  "mergulho": [
+   "Zed",
+   "Talon",
+   "Kha'Zix",
+   "Rengar",
+   "Qiyana",
+   "Naafiri",
+   "Katarina",
+   "Akali",
+   "Evelynn",
+   "Kayn",
+   "Nocturne",
+   "Fizz",
+   "LeBlanc",
+   "Diana",
+   "Ekko",
+   "Vi",
+   "Camille",
+   "Irelia",
+   "Yone",
+   "Yasuo",
+   "Hecarim",
+   "Elise",
+   "Pyke",
+   "Briar",
+   "Kassadin",
+   "Sylas",
+   "Locke",
+   "Ambessa",
+   "Viego",
+   "Fiora",
+   "Wukong",
+   "Xin Zhao",
+   "Rek'Sai",
+   "Shaco"
+  ],
+  "cura": [
+   "Soraka",
+   "Yuumi",
+   "Sona",
+   "Nami",
+   "Milio",
+   "Aatrox",
+   "Vladimir",
+   "Sylas",
+   "Dr. Mundo",
+   "Warwick",
+   "Fiddlesticks",
+   "Swain",
+   "Briar",
+   "Illaoi",
+   "Olaf",
+   "Darius",
+   "Sett",
+   "Volibear",
+   "Trundle",
+   "Udyr",
+   "Rhaast",
+   "Kayn",
+   "Samira",
+   "Seraphine",
+   "Renata Glasc",
+   "Bel'Veth",
+   "Maokai",
+   "Zac",
+   "Gwen",
+   "Senna"
+  ],
+  "tanque": [
+   "Ornn",
+   "Sion",
+   "Malphite",
+   "Maokai",
+   "K'Sante",
+   "Cho'Gath",
+   "Dr. Mundo",
+   "Sejuani",
+   "Zac",
+   "Rammus",
+   "Alistar",
+   "Braum",
+   "Leona",
+   "Nautilus",
+   "Tahm Kench",
+   "Rell",
+   "Poppy",
+   "Shen",
+   "Amumu",
+   "Galio",
+   "Taric",
+   "Skarner",
+   "Nunu & Willump",
+   "Mordekaiser",
+   "Zaahen"
+  ],
+  "adc_lane_forte": [
+   "Draven",
+   "Lucian",
+   "Kalista",
+   "Caitlyn",
+   "Samira",
+   "Miss Fortune",
+   "Tristana"
+  ],
+  "adc_escala": [
+   "Kog'Maw",
+   "Vayne",
+   "Jinx",
+   "Smolder",
+   "Aphelios",
+   "Twitch",
+   "Yunara",
+   "Zeri",
+   "Senna"
+  ]
+ },
+ "leitura_bans": [
+  {
+   "grupo": "encantador",
+   "texto": "Baniram encantador/curador ({champs}): normalmente quem tem poke ou all-in não quer sustain do outro lado. Espere POKE ou briga curta: fique atrás da wave e pense em ADC de alcance.",
+   "fala": "Baniram {champs}. Espere poke do lado deles.",
+   "plano": "poke"
+  },
+  {
+   "grupo": "engage",
+   "texto": "Baniram engage ({champs}): eles devem ter backline imóvel ou comp de scaling/poke. Se nosso time tiver engage, all-in (Tristana, Samira) fica ótimo.",
+   "fala": "Baniram engage. Eles têm medo de briga, vale jogar agressivo.",
+   "plano": "fragil"
+  },
+  {
+   "grupo": "mergulho",
+   "texto": "Baniram assassino/mergulho ({champs}): backline deles é frágil, provavelmente ADC ou mago imóvel. Nossos assassinos vão ter alvo.",
+   "fala": "Baniram assassinos. A backline deles deve ser frágil.",
+   "plano": "fragil"
+  },
+  {
+   "grupo": "tanque",
+   "texto": "Baniram tanque ({champs}): devem jogar de burst ou poke. ADC de alcance aproveita.",
+   "fala": "Baniram tanque. Devem ir de burst ou poke.",
+   "plano": "poke"
+  },
+  {
+   "grupo": "poke",
+   "texto": "Baniram poke ({champs}): comp deles deve ser de curta distância/engage. Poke e kite (Ziggs, Caitlyn, Ezreal, Varus) ficam bons.",
+   "fala": "Baniram poke. Eles devem querer briga de perto, poke encaixa.",
+   "plano": "engage"
+  },
+  {
+   "grupo": "adc_lane_forte",
+   "texto": "Baniram ADC de lane forte ({champs}): o ADC deles provavelmente é de scaling. Pressione cedo.",
+   "fala": "Baniram ADC agressivo. O ADC deles deve escalar, pressione cedo.",
+   "plano": "escala"
+  },
+  {
+   "grupo": "adc_escala",
+   "texto": "Baniram hipercarry ({champs}): querem acabar cedo. Segure a lane, warde contra gank, e o seu scaling vale ouro.",
+   "fala": "Baniram hipercarry. Eles querem jogo curto, segure a lane.",
+   "plano": "cedo"
+  }
+ ],
+ "builds": [
+  {
+   "cond": "cura",
+   "min": 2,
+   "AD": "Anti-cura cedo: Lembrete Mortal (Mortal Reminder) ou Chamado do Carrasco no 1º back.",
+   "AP": "Anti-cura cedo: Morellonomicon (ou Orbe do Oblívio no 1º back).",
+   "fala": "Eles têm muita cura, anti-cura cedo."
+  },
+  {
+   "cond": "cura",
+   "min": 1,
+   "AD": "Tem cura do lado deles: considere Chamado do Carrasco num back.",
+   "AP": "Tem cura do lado deles: Orbe do Oblívio num back.",
+   "fala": null
+  },
+  {
+   "cond": "tanque",
+   "min": 2,
+   "AD": "Muito tanque: Saudações de Lord Dominik cedo; on-hit vai de Lâmina do Rei Destruído.",
+   "AP": "Muito tanque: Cajado do Vazio e Tormento de Liandry.",
+   "fala": "Muito tanque, compre penetração cedo."
+  },
+  {
+   "cond": "mergulho",
+   "min": 2,
+   "AD": "Muito assassino/mergulho: Anjo Guardião ou Arco-escudo Imortal no 2º/3º item, e Barreira no lugar de Curar.",
+   "AP": "Muito assassino: Ampulheta de Zhonya cedo e Barreira.",
+   "fala": "Muito assassino, pense em Anjo Guardião ou Zhonya, e Barreira."
+  },
+  {
+   "cond": "ap",
+   "min": 3,
+   "AD": "Dano mágico pesado: Presa de Malmortius ou Cimitarra Mercurial, e Passos de Mercúrio.",
+   "AP": "Dano mágico pesado: Véu da Banshee e Passos de Mercúrio.",
+   "fala": "Eles têm muito dano mágico, resistência mágica."
+  },
+  {
+   "cond": "ad",
+   "min": 4,
+   "AD": "Quase tudo AD do lado deles: Botas Galvanizadas e Anjo Guardião valem muito.",
+   "AP": "Quase tudo AD: Zhonya e Botas Galvanizadas.",
+   "fala": "Eles são quase todos físicos, armadura vale ouro."
+  },
+  {
+   "cond": "cc",
+   "min": 11,
+   "AD": "Muito controle (CC): Passos de Mercúrio e considere Cimitarra Mercurial.",
+   "AP": "Muito controle (CC): Passos de Mercúrio e Véu da Banshee.",
+   "fala": "Muito controle do lado deles, Passos de Mercúrio."
+  }
+ ],
+ "patch": "desconhecido (versão inicial)"
+}

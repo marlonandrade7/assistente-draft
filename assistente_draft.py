@@ -1,0 +1,740 @@
+# -*- coding: utf-8 -*-
+"""
+Assistente de Draft — ADC (bot lane)
+------------------------------------
+Lê a seleção de campeões pelo client do LoL (API local, só leitura),
+analisa composição + bans e sugere o melhor ADC, com voz e janelinha flutuante.
+
+Só usa a biblioteca padrão do Python (nada pra instalar).
+Uso:
+    python assistente_draft.py            -> modo normal (espera o client)
+    python assistente_draft.py --simular  -> seleção de campeões de mentira, pra testar
+    python assistente_draft.py --sem-janela  -> só texto no terminal
+"""
+import argparse
+import base64
+import json
+import os
+import queue
+import re
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import urllib.request
+import urllib.error
+
+PASTA = os.path.dirname(os.path.abspath(sys.argv[0] if getattr(sys, "frozen", False) else __file__))
+
+
+def norm(nome):
+    """'Kog'Maw' -> 'kogmaw', 'Nunu & Willump' -> 'nunuwillump'."""
+    s = unicodedata.normalize("NFKD", str(nome)).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def carregar_json(nome):
+    with open(os.path.join(PASTA, nome), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ---------------------------------------------------------------- regras / config
+def carregar_config():
+    cfg = carregar_json("config.json")
+    url = (cfg.get("url_regras") or "").strip()
+    if url:  # atualização opcional das regras a partir de um link (ex.: GitHub raw)
+        try:
+            with urllib.request.urlopen(url, timeout=8) as r:
+                novo = json.loads(r.read().decode("utf-8"))
+            atual = carregar_json("regras.json")
+            if novo.get("versao", "") > atual.get("versao", ""):
+                with open(os.path.join(PASTA, "regras.json"), "w", encoding="utf-8") as f:
+                    json.dump(novo, f, ensure_ascii=False, indent=1)
+                print("Regras atualizadas para a versão", novo.get("versao"))
+        except Exception as e:  # sem internet: segue com o arquivo local
+            print("Não consegui atualizar as regras:", e)
+    return cfg, carregar_json("regras.json")
+
+
+# ---------------------------------------------------------------- conexão com o client
+class ClientLoL:
+    CAMINHOS = [
+        r"C:\Riot Games\League of Legends\lockfile",
+        r"D:\Riot Games\League of Legends\lockfile",
+        r"E:\Riot Games\League of Legends\lockfile",
+        r"C:\Program Files\Riot Games\League of Legends\lockfile",
+        r"C:\Program Files (x86)\Riot Games\League of Legends\lockfile",
+    ]
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.base = None
+        self.auth = None
+        # O client usa um certificado próprio em 127.0.0.1; a conexão nunca sai do seu PC.
+        self.ctx = ssl.create_default_context()
+        self.ctx.check_hostname = False
+        self.ctx.verify_mode = ssl.CERT_NONE
+        self.cache_det = {}
+        self.resumo = None
+
+    def _credenciais(self):
+        caminhos = [self.cfg.get("lockfile")] if self.cfg.get("lockfile") else []
+        for c in caminhos + self.CAMINHOS:
+            if c and os.path.exists(c):
+                try:
+                    partes = open(c, encoding="utf-8").read().strip().split(":")
+                    return partes[2], partes[3]
+                except Exception:
+                    pass
+        if os.name == "nt":  # procura a linha de comando do client
+            try:
+                cmd = ["powershell", "-NoProfile", "-Command",
+                       "Get-CimInstance Win32_Process -Filter \"name='LeagueClientUx.exe'\" | "
+                       "Select-Object -ExpandProperty CommandLine"]
+                saida = subprocess.run(cmd, capture_output=True, text=True, timeout=10,
+                                       creationflags=0x08000000).stdout
+                porta = re.search(r"--app-port=(\d+)", saida)
+                token = re.search(r"--remoting-auth-token=([\w-]+)", saida)
+                if porta and token:
+                    return porta.group(1), token.group(1)
+            except Exception:
+                pass
+        return None
+
+    def conectar(self):
+        cred = self._credenciais()
+        if not cred:
+            return False
+        porta, senha = cred
+        self.base = f"https://127.0.0.1:{porta}"
+        self.auth = "Basic " + base64.b64encode(f"riot:{senha}".encode()).decode()
+        return True
+
+    def get(self, caminho):
+        req = urllib.request.Request(self.base + caminho, headers={"Authorization": self.auth})
+        try:
+            with urllib.request.urlopen(req, context=self.ctx, timeout=4) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+
+    # dados de campeão vêm do próprio client, então acompanham o patch sozinhos
+    def campeoes(self):
+        if self.resumo is None:
+            lista = self.get("/lol-game-data/assets/v1/champion-summary.json") or []
+            self.resumo = {c["id"]: c for c in lista if c.get("id", -1) > 0}
+        return self.resumo
+
+    def detalhe(self, cid):
+        if cid not in self.cache_det:
+            try:
+                self.cache_det[cid] = self.get(f"/lol-game-data/assets/v1/champions/{cid}.json") or {}
+            except Exception:
+                self.cache_det[cid] = {}
+        return self.cache_det[cid]
+
+    def sessao(self):
+        return self.get("/lol-champ-select/v1/session")
+
+
+# ---------------------------------------------------------------- análise
+class Analise:
+    def __init__(self, cfg, regras, fonte):
+        self.cfg = cfg
+        self.r = regras
+        self.fonte = fonte  # ClientLoL ou Simulador (precisa de campeoes() e detalhe())
+        self.grupos = {g: {norm(x) for x in lst} for g, lst in regras["grupos"].items()}
+        self.perfis = {norm(k): dict(v, nome=k) for k, v in regras["perfis"].items()}
+        self.match = {norm(k): {"ganha": {norm(x) for x in v["ganha"]},
+                                "perde": {norm(x) for x in v["perde"]}}
+                      for k, v in regras["matchups"].items()}
+        self.pool = [norm(x) for x in cfg.get("pool", [])] or list(self.perfis)
+        self.favs = {norm(x) for x in cfg.get("favoritos", [])}
+        self.apelidos = {norm(k): v for k, v in cfg.get("apelidos", {}).items()}
+
+    def nome(self, chave):
+        p = self.perfis.get(chave)
+        base = p["nome"] if p else chave
+        ap = self.apelidos.get(chave)
+        return f"{base} ({ap})" if ap else base
+
+    def falar_nome(self, chave):
+        return self.apelidos.get(chave) or (self.perfis[chave]["nome"] if chave in self.perfis else chave)
+
+    # --- informação de um campeão
+    def info(self, cid):
+        resumo = self.fonte.campeoes().get(cid, {})
+        nome = resumo.get("name", str(cid))
+        chave = norm(nome)
+        det = self.fonte.detalhe(cid) or {}
+        tipo = (det.get("tacticalInfo") or {}).get("damageType", "")
+        funcoes = set(det.get("roles") or resumo.get("roles") or [])
+        estilo = det.get("playstyleInfo") or {}
+        if chave in self.perfis:
+            dano = self.perfis[chave]["tipo"]
+        elif tipo == "kMagic":
+            dano = "AP"
+        elif tipo == "kMixed":
+            dano = "MISTO"
+        elif tipo == "kPhysical":
+            dano = "AD"
+        else:
+            dano = "AP" if "mage" in funcoes else "AD"
+        g = {k for k, s in self.grupos.items() if chave in s}
+        if "tank" in funcoes or estilo.get("durability", 0) >= 3:
+            g.add("tanque")
+        if "assassin" in funcoes:
+            g.add("mergulho")
+        return {"id": cid, "nome": nome, "chave": chave, "dano": dano, "funcoes": funcoes,
+                "grupos": g, "cc": estilo.get("crowdControl", 1),
+                "atirador": "marksman" in funcoes or chave in self.match}
+
+    # --- lê a sessão do client
+    def ler_sessao(self, s):
+        eu_cell = s.get("localPlayerCellId")
+        aliados, inimigos, eu = [], [], None
+        for m in s.get("myTeam", []):
+            cid = m.get("championId") or 0
+            intencao = False
+            if not cid:
+                cid, intencao = m.get("championPickIntent") or 0, True
+            if m.get("cellId") == eu_cell:
+                eu = {"id": cid, "intencao": intencao, "posicao": m.get("assignedPosition", "")}
+            elif cid:
+                aliados.append(cid)
+        for m in s.get("theirTeam", []):
+            if m.get("championId"):
+                inimigos.append(m["championId"])
+        bans_inim, bans_aliados, minha_acao, fase_acao = [], [], None, None
+        travado = False
+        for grupo in s.get("actions", []):
+            for a in grupo:
+                if a.get("type") == "ban" and a.get("completed") and a.get("championId"):
+                    (bans_aliados if a.get("isAllyAction") else bans_inim).append(a["championId"])
+                if a.get("isInProgress"):
+                    fase_acao = a.get("type")
+                    if a.get("actorCellId") == eu_cell:
+                        minha_acao = a.get("type")
+                if a.get("actorCellId") == eu_cell and a.get("type") == "pick" and a.get("completed"):
+                    travado = True
+        b = s.get("bans") or {}
+        for cid in b.get("theirTeamBans", []):
+            if cid and cid not in bans_inim:
+                bans_inim.append(cid)
+        for cid in b.get("myTeamBans", []):
+            if cid and cid not in bans_aliados:
+                bans_aliados.append(cid)
+        fase = (s.get("timer") or {}).get("phase", "")
+        return {"eu": eu, "aliados": aliados, "inimigos": inimigos, "bans_inim": bans_inim,
+                "bans_aliados": bans_aliados, "minha_acao": minha_acao, "fase_acao": fase_acao,
+                "fase": fase, "travado": travado}
+
+    # --- contagens de uma composição
+    def contar(self, infos):
+        c = {"AD": 0, "AP": 0, "cc": 0, "cura": 0, "tanque": 0, "mergulho": 0, "engage": 0,
+             "poke": 0, "encantador": 0, "nomes": {}}
+        for i in infos:
+            if i["dano"] == "MISTO":
+                c["AD"] += 0.5
+                c["AP"] += 0.5
+            else:
+                c[i["dano"]] += 1
+            c["cc"] += i["cc"]
+            for g in ("cura", "tanque", "mergulho", "engage", "poke", "encantador"):
+                if g in i["grupos"]:
+                    c[g] += 1
+                    c["nomes"].setdefault(g, []).append(i["nome"])
+        c["ad"], c["ap"] = c["AD"], c["AP"]
+        return c
+
+    # --- leitura dos bans inimigos
+    def ler_bans(self, bans):
+        infos = [self.info(b) for b in bans]
+        textos, falas, planos = [], [], []
+        usados = set()
+        for regra in self.r["leitura_bans"]:
+            g = regra["grupo"]
+            achou = [i["nome"] for i in infos if i["nome"] not in usados and (
+                     i["chave"] in self.grupos.get(g, set()) or g in i["grupos"])]
+            usados.update(achou)
+            if achou:
+                champs = ", ".join(achou)
+                textos.append(regra["texto"].format(champs=champs))
+                falas.append(regra["fala"].format(champs=champs))
+                planos.append(regra["plano"])
+        meus = [self.nome(i["chave"]) for i in infos if i["chave"] in self.pool]
+        if meus:
+            textos.append("Do seu pool, banido: " + ", ".join(meus) + ".")
+        return textos, falas, planos
+
+    # --- pontua cada ADC do pool
+    def pontuar(self, ali, ini, adcs_inimigos, planos, indisponiveis):
+        res = []
+        for chave in self.pool:
+            if chave in indisponiveis or chave not in self.perfis:
+                continue
+            p = self.perfis[chave]
+            tags = set(p["tags"])
+            pts, motivos = 0.0, []
+
+            def add(v, txt):
+                nonlocal pts
+                pts += v
+                if txt:
+                    motivos.append((v, txt))
+
+            # matchup de lane
+            for adv in adcs_inimigos:
+                m = self.match.get(chave, {})
+                if adv["chave"] in m.get("ganha", ()):
+                    add(3, f"ganha a lane do {adv['nome']}")
+                elif adv["chave"] in m.get("perde", ()):
+                    add(-3, f"perde a lane pro {adv['nome']}")
+            if not adcs_inimigos:
+                if "blind_seguro" in tags:
+                    add(1.5, "pick seguro sem ver o ADC deles")
+                if "escala" in tags and "lane_forte" not in tags:
+                    add(-0.5, None)
+            # dano do time
+            if ali["AP"] >= 3 and p["tipo"] == "AD":
+                add(2, "seu time já tem muito AP, falta dano físico")
+            if ali["AD"] >= 3 and p["tipo"] in ("AP", "MISTO"):
+                add(3 if p["tipo"] == "AP" else 1.5, "seu time tá muito AD, equilibra o dano")
+            if ali["AD"] >= 3 and p["tipo"] == "AD":
+                add(-0.5, None)
+            # tanques inimigos
+            if ini["tanque"] >= 2 and "anti_tanque" in tags:
+                add(3, "derrete os tanques deles")
+            elif ini["tanque"] >= 1 and "anti_tanque" in tags:
+                add(1, None)
+            if ini["tanque"] >= 3 and "poke" in tags and "anti_tanque" not in tags:
+                add(-1, None)
+            # assassinos / mergulho inimigo
+            if ini["mergulho"] >= 2:
+                if "imovel" in tags:
+                    add(-2, "sofre com tanto assassino")
+                if "autoprotecao" in tags or "anti_all_in" in tags:
+                    add(1.5, "se protege bem contra assassino")
+            # engage inimigo
+            if ini["engage"] >= 2 and "anti_all_in" in tags:
+                add(1.5, "segura o engage deles")
+            if ini["engage"] >= 2 and "imovel" in tags:
+                add(-1, None)
+            # nosso time
+            if ali["encantador"] >= 1:
+                if "precisa_peel" in tags or "hipercarry" in tags:
+                    add(2.5, "seu suporte encantador protege hipercarry")
+                if "combo_encantador" in tags:
+                    add(2, "combina com suporte encantador")
+            if ali["engage"] >= 2:
+                if "combo_engage" in tags or "all_in" in tags:
+                    add(2, "seu time tem engage pra você seguir")
+                if "reset" in tags or "teamfight" in tags:
+                    add(1, None)
+            elif ali["engage"] == 0 and len(ali["_lista"]) >= 3 and "engage_proprio" in tags:
+                add(2, "seu time não tem iniciação, o R ajuda")
+            if ali["poke"] >= 2 and ("poke" in tags or "cerco" in tags):
+                add(2, "fecha uma comp de poke com seu time")
+            if ali["tanque"] >= 2 and ("hipercarry" in tags):
+                add(1, "tem frontline pra te proteger")
+            # o que os bans inimigos sugerem
+            if "poke" in planos and ("alcance" in tags or "anti_all_in" in tags):
+                add(1, "os bans indicam poke deles, alcance ajuda")
+            if "fragil" in planos and ("all_in" in tags or "mergulho" in tags):
+                add(1, "os bans indicam backline frágil, all-in pune")
+            if "cedo" in planos and "escala" in tags:
+                add(1, "eles querem jogo curto, mas você escala")
+            if "escala" in planos and "lane_forte" in tags:
+                add(1, "ADC deles deve escalar, pressione cedo")
+            # preferência pessoal
+            if chave in self.favs:
+                add(self.cfg.get("bonus_favorito", 1.5), None)
+            motivos.sort(key=lambda m: -abs(m[0]))
+            res.append((pts, chave, [t for v, t in motivos if v > 0][:3], [t for v, t in motivos if v < 0][:2]))
+        res.sort(key=lambda x: -x[0])
+        return res
+
+    # --- sugestão de ban: quem countera mais do seu pool favorito
+    def sugerir_ban(self, ja_banidos):
+        foco = [c for c in self.pool if c in self.favs] or self.pool
+        cont = {}
+        for c in foco:
+            for inimigo in self.match.get(c, {}).get("perde", ()):
+                cont[inimigo] = cont.get(inimigo, 0) + 1
+        ordem = sorted((v, k) for k, v in cont.items() if k not in ja_banidos and k not in self.favs)
+        return [(k, v) for v, k in reversed(ordem)][:3]
+
+    def dicas_build(self, minha, ini):
+        tipo = "AP" if minha["dano"] == "AP" else "AD"
+        textos, falas, usados = [], [], set()
+        for b in self.r["builds"]:
+            if b["cond"] in usados:
+                continue
+            if ini.get(b["cond"], 0) >= b["min"]:
+                usados.add(b["cond"])
+                textos.append(b[tipo])
+                if b.get("fala"):
+                    falas.append(b["fala"])
+        return textos, falas
+
+    # --- análise completa: devolve o que mostrar e o que falar
+    def analisar(self, sessao):
+        e = self.ler_sessao(sessao)
+        ali_inf = [self.info(c) for c in e["aliados"]]
+        ini_inf = [self.info(c) for c in e["inimigos"]]
+        ali, ini = self.contar(ali_inf), self.contar(ini_inf)
+        ali["_lista"] = ali_inf
+        adcs_ini = [i for i in ini_inf if i["chave"] in self.match
+                    and ("marksman" in i["funcoes"] or not i["funcoes"])]
+        if not adcs_ini:
+            adcs_ini = [i for i in ini_inf if i["chave"] in self.match]
+        bans = [self.info(b) for b in e["bans_inim"] + e["bans_aliados"]]
+        indisp = {i["chave"] for i in ali_inf + ini_inf + bans}
+        txt_bans, fala_bans, planos = self.ler_bans(e["bans_inim"])
+
+        out = {"secoes": [], "falas": []}
+        fase = {"PLANNING": "Planejamento", "BAN_PICK": "Bans e picks", "FINALIZATION": "Finalização",
+                "GAME_STARTING": "Começando"}.get(e["fase"], e["fase"] or "Seleção")
+        if e["minha_acao"] == "ban":
+            fase = "SUA VEZ DE BANIR"
+        elif e["minha_acao"] == "pick":
+            fase = "SUA VEZ DE ESCOLHER"
+        out["fase"] = fase
+
+        # ban
+        if e["fase"] in ("PLANNING", "BAN_PICK") and (e["fase_acao"] in (None, "ban") and not ini_inf):
+            sug = self.sugerir_ban({i["chave"] for i in bans})
+            if sug:
+                nomes = [self.match_nome(k) for k, v in sug]
+                out["secoes"].append(("Sugestão de ban", [
+                    f"{self.match_nome(k)}: countera {v} dos seus favoritos" for k, v in sug]))
+                if e["minha_acao"] == "ban":
+                    out["falas"].append(("ban", f"Sugestão de ban: {nomes[0]}."))
+
+        if txt_bans:
+            out["secoes"].append(("Leitura dos bans deles", txt_bans))
+            out["falas"].append(("lbans", " ".join(fala_bans[:2])))
+
+        meu_id = e["eu"]["id"] if e["eu"] else 0
+        minha = self.info(meu_id) if meu_id else None
+
+        # sugestão de pick (até travar)
+        if not e["travado"]:
+            ranking = self.pontuar(ali, ini, adcs_ini, planos, indisp)
+            if ranking:
+                linhas = []
+                for pts, chave, pros, contras in ranking[:3]:
+                    motivo = "; ".join(pros) if pros else "encaixa bem no geral"
+                    if contras:
+                        motivo += " (atenção: " + "; ".join(contras) + ")"
+                    linhas.append(f"{self.nome(chave)} — {motivo}")
+                titulo = "Melhores picks agora"
+                if adcs_ini:
+                    titulo += " (contra " + ", ".join(i["nome"] for i in adcs_ini) + ")"
+                else:
+                    titulo += " (ADC deles ainda não apareceu)"
+                out["secoes"].append((titulo, linhas))
+                top_pts, top, pros, _ = ranking[0]
+                segundo = ranking[1][0] if len(ranking) > 1 else -99
+                if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
+                    frase = f"Esse jogo é bom de {self.falar_nome(top)}."
+                    if top_pts - segundo >= 3:
+                        frase = f"Esse jogo é perfeito pra {self.falar_nome(top)}."
+                    if pros:
+                        frase += " " + pros[0][0].upper() + pros[0][1:] + "."
+                    out["falas"].append(("pick", frase, top))
+            if minha and e["eu"]["intencao"] and minha["chave"] in self.perfis:
+                for pts, chave, pros, contras in ranking:
+                    if chave == minha["chave"] and contras:
+                        out["secoes"].append(("Sobre o seu hover", [f"{minha['nome']}: " + "; ".join(contras)]))
+
+        # composição inimiga
+        if ini_inf:
+            linhas = []
+            if ini["tanque"] >= 2:
+                linhas.append(f"Muito tanque ({', '.join(ini['nomes']['tanque'])}): luta longa, seu DPS decide.")
+            if ini["mergulho"] >= 2:
+                linhas.append(f"Muito assassino/mergulho ({', '.join(ini['nomes']['mergulho'])}): fique perto do time e da visão.")
+            if ini["poke"] >= 2:
+                linhas.append(f"Comp de poke ({', '.join(ini['nomes']['poke'])}): entre rápido ou recue, não fique tomando dano.")
+            if ini["engage"] >= 3:
+                linhas.append(f"Muito engage ({', '.join(ini['nomes']['engage'][:4])}): guarde flash e não fique na frente.")
+            if ini["AP"] >= 3:
+                linhas.append("Time deles é bem AP.")
+            elif ini["AD"] >= 4:
+                linhas.append("Time deles é quase todo AD.")
+            if linhas:
+                out["secoes"].append(("Composição deles", linhas))
+
+        # depois de travar: lane + build
+        if minha and (e["travado"] or e["fase"] == "FINALIZATION"):
+            linhas, falas_b = [], []
+            m = self.match.get(minha["chave"], {})
+            for adv in adcs_ini:
+                if adv["chave"] in m.get("perde", ()):
+                    linhas.append(f"{adv['nome']} te countera na lane: não troque no nível 1–3, farme perto da torre e jogue pro seu pico.")
+                    falas_b.append(f"Cuidado, {adv['nome']} ganha sua lane. Jogue seguro no começo.")
+                elif adv["chave"] in m.get("ganha", ()):
+                    linhas.append(f"Você ganha a lane do {adv['nome']}: pressione, negue farm e chame o jungle.")
+                    falas_b.append(f"Você ganha a lane do {adv['nome']}, pressione.")
+            p = self.perfis.get(minha["chave"])
+            if p:
+                linhas.append("Dica: " + p["dica"])
+            tb, fb = self.dicas_build(minha, ini)
+            if linhas:
+                out["secoes"].append((f"Sua lane de {self.nome(minha['chave'])}", linhas))
+            if tb:
+                out["secoes"].append(("Ajuste de build", tb))
+            falas_b += fb[:2]
+            if falas_b:
+                out["falas"].append(("build", " ".join(falas_b)))
+        return out
+
+    def match_nome(self, chave):
+        return self.perfis[chave]["nome"] if chave in self.perfis else chave
+
+
+# ---------------------------------------------------------------- voz (Windows, sem instalar nada)
+class Voz:
+    SCRIPT = (
+        "Add-Type -AssemblyName System.Speech;"
+        "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+        "$v=$s.GetInstalledVoices()|Where-Object{$_.VoiceInfo.Culture.Name -eq 'pt-BR'}|Select-Object -First 1;"
+        "if($v){$s.SelectVoice($v.VoiceInfo.Name)};$s.Rate=[int]$env:VOZ_VEL;"
+        "$s.Speak($env:VOZ_TEXTO)"
+    )
+
+    def __init__(self, ativa=True, velocidade=1):
+        self.ativa = ativa and os.name == "nt"
+        self.vel = str(velocidade)
+        self.fila = queue.Queue()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def falar(self, texto):
+        if not self.ativa:
+            print("[voz]", texto)
+            return
+        self.fila.put(texto)
+
+    def _loop(self):
+        while True:
+            texto = self.fila.get()
+            if not self.ativa:
+                continue
+            env = dict(os.environ, VOZ_TEXTO=texto, VOZ_VEL=self.vel)
+            try:
+                subprocess.run(["powershell", "-NoProfile", "-Command", self.SCRIPT], env=env,
+                               creationflags=0x08000000, timeout=60)
+            except Exception as e:
+                print("Voz falhou:", e)
+
+
+# ---------------------------------------------------------------- simulador (pra testar sem o client)
+class Simulador:
+    CAMPEOES = {
+        1: ("Caitlyn", ["marksman"], "kPhysical", 1), 2: ("Jinx", ["marksman"], "kPhysical", 1),
+        3: ("Tristana", ["marksman"], "kPhysical", 1), 4: ("Ezreal", ["marksman"], "kPhysical", 1),
+        5: ("Draven", ["marksman"], "kPhysical", 1), 6: ("Lulu", ["support", "mage"], "kMagic", 2),
+        7: ("Leona", ["tank", "support"], "kMagic", 3), 8: ("Syndra", ["mage"], "kMagic", 2),
+        9: ("Lillia", ["fighter", "mage"], "kMagic", 2), 10: ("Gragas", ["fighter", "mage"], "kMagic", 2),
+        11: ("Zed", ["assassin"], "kPhysical", 1), 12: ("Ornn", ["tank"], "kMagic", 3),
+        13: ("Sejuani", ["tank"], "kMagic", 3), 14: ("Soraka", ["support"], "kMagic", 1),
+        15: ("Xerath", ["mage"], "kMagic", 1), 16: ("Kha'Zix", ["assassin"], "kPhysical", 1),
+        17: ("Nautilus", ["tank", "support"], "kMagic", 3), 18: ("Kog'Maw", ["marksman"], "kMixed", 1),
+        19: ("Aatrox", ["fighter"], "kPhysical", 2), 20: ("Varus", ["marksman"], "kPhysical", 2),
+        21: ("Vayne", ["marksman"], "kPhysical", 1), 22: ("Ziggs", ["mage"], "kMagic", 1),
+        23: ("Aphelios", ["marksman"], "kPhysical", 1), 24: ("Lucian", ["marksman"], "kPhysical", 1),
+        25: ("Malphite", ["tank"], "kMixed", 3), 26: ("Ahri", ["mage", "assassin"], "kMagic", 2),
+    }
+
+    def __init__(self):
+        self.t0 = time.time()
+
+    def campeoes(self):
+        return {i: {"id": i, "name": n, "roles": r} for i, (n, r, d, c) in self.CAMPEOES.items()}
+
+    def detalhe(self, cid):
+        n, r, d, c = self.CAMPEOES[cid]
+        return {"roles": r, "tacticalInfo": {"damageType": d},
+                "playstyleInfo": {"durability": 3 if "tank" in r else 1, "crowdControl": c}}
+
+    def sessao(self):
+        passo = int((time.time() - self.t0) // 5)  # avança a cada 5 s
+        return Simulador.passo(passo)
+
+    @staticmethod
+    def passo(n):
+        def a(cell, tipo, cid, done, prog=False, aliado=True):
+            return {"actorCellId": cell, "type": tipo, "championId": cid, "completed": done,
+                    "isInProgress": prog, "isAllyAction": aliado}
+        n = min(n, 5)
+        bans_ini = [14, 25, 13] if n >= 1 else []
+        acoes = [[a(4, "ban", 0 if n == 0 else 5, n >= 1, n == 0)] +
+                 [a(9, "ban", c, True, aliado=False) for c in bans_ini]]
+        my = [{"cellId": 0, "championId": 8 if n >= 2 else 0, "assignedPosition": "middle"},
+              {"cellId": 1, "championId": 9 if n >= 2 else 0, "assignedPosition": "jungle"},
+              {"cellId": 2, "championId": 10 if n >= 3 else 0, "assignedPosition": "top"},
+              {"cellId": 3, "championId": 6 if n >= 3 else 0, "assignedPosition": "utility"},
+              {"cellId": 4, "championId": 2 if n >= 5 else 0, "championPickIntent": 1 if n == 4 else 0,
+               "assignedPosition": "bottom"}]
+        their = [{"cellId": 5 + i, "championId": c} for i, c in enumerate(
+            [x for x, k in ((11, 2), (12, 2), (24, 3), (7, 3), (19, 4)) if n >= k])]
+        acoes.append([a(4, "pick", my[4]["championId"], n >= 5, n == 4)])
+        return {"localPlayerCellId": 4, "myTeam": my, "theirTeam": their, "actions": acoes,
+                "timer": {"phase": "FINALIZATION" if n >= 5 else "BAN_PICK"}}
+
+
+# ---------------------------------------------------------------- janelinha flutuante
+class Janela:
+    def __init__(self, voz):
+        import tkinter as tk
+        self.tk = tk
+        self.voz = voz
+        self.root = tk.Tk()
+        self.root.title("Assistente de Draft")
+        self.root.overrideredirect(True)
+        self.root.attributes("-topmost", True)
+        try:
+            self.root.attributes("-alpha", 0.93)
+        except Exception:
+            pass
+        self.root.geometry("390x470+40+120")
+        self.root.configure(bg="#11151c")
+        topo = tk.Frame(self.root, bg="#1c2430")
+        topo.pack(fill="x")
+        self.titulo = tk.Label(topo, text="🎯 Assistente de Draft", fg="#e8c96b", bg="#1c2430",
+                               font=("Segoe UI", 10, "bold"))
+        self.titulo.pack(side="left", padx=8, pady=4)
+        tk.Button(topo, text="✕", command=self.root.destroy, bg="#1c2430", fg="#bbb", bd=0,
+                  activebackground="#a33").pack(side="right", padx=4)
+        self.btn_voz = tk.Button(topo, text="🔊" if voz.ativa else "🔇", command=self.alternar_voz,
+                                 bg="#1c2430", fg="#bbb", bd=0)
+        self.btn_voz.pack(side="right")
+        self.btn_min = tk.Button(topo, text="—", command=self.minimizar, bg="#1c2430", fg="#bbb", bd=0)
+        self.btn_min.pack(side="right")
+        for w in (topo, self.titulo):
+            w.bind("<ButtonPress-1>", self._inicio)
+            w.bind("<B1-Motion>", self._arrastar)
+        self.fase = tk.Label(self.root, text="Esperando o client do LoL…", fg="#7fd1ff", bg="#11151c",
+                             font=("Segoe UI", 9, "bold"), anchor="w")
+        self.fase.pack(fill="x", padx=8, pady=(6, 0))
+        self.txt = tk.Text(self.root, bg="#11151c", fg="#dfe6ee", bd=0, wrap="word",
+                           font=("Segoe UI", 9), padx=8, pady=6)
+        self.txt.pack(fill="both", expand=True)
+        self.txt.tag_configure("h", foreground="#e8c96b", font=("Segoe UI", 9, "bold"), spacing1=6)
+        self.txt.config(state="disabled")
+        self.minimizada = False
+
+    def _inicio(self, e):
+        self._x, self._y = e.x, e.y
+
+    def _arrastar(self, e):
+        self.root.geometry(f"+{e.x_root - self._x}+{e.y_root - self._y}")
+
+    def minimizar(self):
+        self.minimizada = not self.minimizada
+        self.root.geometry("390x30" if self.minimizada else "390x470")
+
+    def alternar_voz(self):
+        self.voz.ativa = not self.voz.ativa and os.name == "nt"
+        self.btn_voz.config(text="🔊" if self.voz.ativa else "🔇")
+
+    def mostrar(self, fase, secoes):
+        self.fase.config(text=fase)
+        self.txt.config(state="normal")
+        self.txt.delete("1.0", "end")
+        for titulo, linhas in secoes:
+            self.txt.insert("end", titulo + "\n", "h")
+            for l in linhas:
+                self.txt.insert("end", "• " + l + "\n")
+        self.txt.config(state="disabled")
+
+
+# ---------------------------------------------------------------- laço principal
+def trabalhador(args, cfg, regras, saida, voz):
+    fonte = Simulador() if args.simular else ClientLoL(cfg)
+    analise = Analise(cfg, regras, fonte)
+    falados = {}
+    conectado = args.simular
+    while True:
+        try:
+            if not conectado:
+                conectado = fonte.conectar()
+                if not conectado:
+                    saida.put(("Esperando o client do LoL abrir…", []))
+                    time.sleep(3)
+                    continue
+                fonte.campeoes()
+            s = fonte.sessao()
+            if not s:
+                saida.put(("Fora da seleção de campeões", [("Tudo pronto", [
+                    "Assim que a seleção começar, eu analiso e te falo o melhor pick."])]))
+                falados.clear()
+            else:
+                out = analise.analisar(s)
+                saida.put((out["fase"], out["secoes"]))
+                for item in out["falas"]:
+                    chave, frase = item[0], item[1]
+                    ident = item[2] if len(item) > 2 else frase
+                    if frase and falados.get(chave) != ident:
+                        falados[chave] = ident
+                        voz.falar(frase)
+        except (urllib.error.URLError, ConnectionError, OSError):
+            conectado = False
+            if not args.simular:
+                fonte.resumo = None
+            saida.put(("Perdi a conexão com o client, tentando de novo…", []))
+            time.sleep(3)
+            continue
+        except Exception as e:
+            saida.put(("Erro na análise", [("Detalhe", [repr(e)])]))
+        time.sleep(cfg.get("intervalo_segundos", 1.5))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--simular", action="store_true", help="seleção de mentira, pra testar")
+    ap.add_argument("--sem-janela", action="store_true", help="só texto no terminal")
+    args = ap.parse_args()
+    cfg, regras = carregar_config()
+    voz = Voz(cfg.get("voz", True), cfg.get("velocidade_voz", 1))
+    saida = queue.Queue()
+    threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
+
+    if args.sem_janela:
+        ultimo = None
+        while True:
+            fase, secoes = saida.get()
+            atual = (fase, json.dumps(secoes, ensure_ascii=False))
+            if atual != ultimo:
+                ultimo = atual
+                print("\n=== " + fase)
+                for t, ls in secoes:
+                    print("-- " + t)
+                    for l in ls:
+                        print("   • " + l)
+    else:
+        jan = Janela(voz)
+        ultimo = [None]
+
+        def atualizar():
+            try:
+                while True:
+                    fase, secoes = saida.get_nowait()
+                    if (fase, secoes) != ultimo[0]:
+                        ultimo[0] = (fase, secoes)
+                        jan.mostrar(fase, secoes)
+            except queue.Empty:
+                pass
+            jan.root.after(300, atualizar)
+
+        atualizar()
+        jan.root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

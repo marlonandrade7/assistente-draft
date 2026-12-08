@@ -1,0 +1,36 @@
+ASSISTENTE DE DRAFT - ADC (bot lane)
+====================================
+
+O QUE ELE FAZ
+- Na tela de seleção de campeões, lê os picks e bans (só campeões, nunca nomes de jogadores).
+- Sugere o melhor ADC pro jogo (top 3 com o motivo) e fala em voz: "Esse jogo é perfeito pra Michelle".
+- Lê os bans do time inimigo e deduz o plano deles (ex.: baniram Soraka -> espere poke).
+- Sugere ban na sua vez de banir.
+- Depois que você trava: dica de lane (se o ADC deles te countera) e ajuste de build (anti-cura, penetração, Anjo Guardião...).
+
+COMO USAR (PC de jogo)
+1. Instale o Python (python.org), marcando "Add Python to PATH". Não precisa de mais nada.
+2. Dê dois cliques em "testar_simulacao.bat" pra ver a janelinha e ouvir a voz numa seleção de mentira.
+3. Pra valer: abra o LoL e dê dois cliques em "iniciar.bat". A janelinha fica por cima de tudo;
+   arraste pela barra de cima, "—" minimiza, o alto-falante liga/desliga a voz, "X" fecha.
+   Obs.: se o LoL estiver em tela cheia exclusiva, a janela não aparece por cima; use "Sem bordas" (borderless).
+4. Quer um .exe? Rode "gerar_exe.bat" uma vez; ele cria a pasta dist com AssistenteDraft.exe.
+
+VOZ
+Usa a voz do próprio Windows. Pra falar em português, precisa da voz pt-BR (Maria) instalada:
+Configurações > Hora e idioma > Fala > Adicionar vozes > Português (Brasil).
+
+PERSONALIZAR (bloco de notas)
+- config.json: seu pool, favoritos (ganham um empurrãozinho), apelidos ("Ziggs": "Michelle"),
+  voz ligada/desligada e velocidade.
+- regras.json: matchups, grupos de campeões (cura, tanque, engage, poke, assassino...),
+  leitura de bans e dicas de build. Se um patch mudar algo, é só editar aqui.
+
+PATCH
+Os dados dos campeões (tipo de dano, função, tanques) vêm do próprio client, então acompanham o patch sozinhos.
+Matchups e builds ficam no regras.json. Se você colocar um link no "url_regras" do config.json
+(ex.: um arquivo no GitHub), o programa baixa a versão nova sozinho ao abrir.
+
+É PERMITIDO?
+Ele só lê a API local do client (a mesma que apps de runas usam), não mexe na memória do jogo,
+não automatiza nada e não mostra nome de ninguém. Você continua escolhendo tudo.

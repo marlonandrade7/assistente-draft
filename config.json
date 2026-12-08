@@ -1,0 +1,44 @@
+{
+ "_sobre": "Configuração do Assistente de Draft.",
+ "pool": [
+  "Aphelios",
+  "Ashe",
+  "Caitlyn",
+  "Draven",
+  "Ezreal",
+  "Jhin",
+  "Jinx",
+  "Kai'Sa",
+  "Kalista",
+  "Kog'Maw",
+  "Lucian",
+  "Miss Fortune",
+  "Nilah",
+  "Samira",
+  "Senna",
+  "Sivir",
+  "Smolder",
+  "Tristana",
+  "Twitch",
+  "Varus",
+  "Vayne",
+  "Xayah",
+  "Yunara",
+  "Zeri",
+  "Ziggs"
+ ],
+ "favoritos": [
+  "Caitlyn",
+  "Jinx",
+  "Tristana"
+ ],
+ "bonus_favorito": 1.5,
+ "apelidos": {
+  "Ziggs": "Michelle"
+ },
+ "voz": true,
+ "velocidade_voz": 1,
+ "lockfile": "",
+ "url_regras": "https://raw.githubusercontent.com/marlonandrade7/assistente-draft/main/regras.json",
+ "intervalo_segundos": 1.5
+}
