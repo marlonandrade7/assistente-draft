@@ -34,7 +34,13 @@ Trocar a voz: no config.json, "voz_neural" aceita "pt-BR-FranciscaNeural" (padr�
 ou "pt-BR-AntonioNeural" (masculina). "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%", "-5%"...).
 Deixe "voz_neural" vazio ("") pra usar sempre a voz do Windows.
 
-ASSISTENTE DURANTE A PARTIDA
+DICAS NO COMEÇO DA PARTIDA (padrão)
+Nos primeiros 3 minutos ela fala as runas e feitiços da bot deles e lembra o ajuste de build do draft.
+Depois disso fica quieta; a janelinha continua mostrando runas, feitiços e a build ao vivo pelos itens deles.
+No config.json: "dicas_inicio_segundos" (padrão 180) e "alertas_itens_meio_jogo" (true = também fala
+quando eles fecham armadura/cura no meio do jogo).
+
+NARRAÇÃO DA PARTIDA INTEIRA (desligada; "assistente_ao_vivo": true pra ligar)
 A cada ~2 segundos ela lê o jogo e fala na hora:
 - objetivos: avisa 1 minuto antes do dragão e do Barão nascerem, e conta quem pegou cada um (e alma/ancião);
 - abates: first blood, double/triple/quadra/penta, ace (e sugere o objetivo), quando a bot deles cai;

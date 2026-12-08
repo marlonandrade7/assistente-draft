@@ -44,7 +44,9 @@
  "url_regras": "https://raw.githubusercontent.com/marlonandrade7/assistente-draft/main/regras.json",
  "intervalo_segundos": 1.5,
  "voz_em_jogo": true,
- "assistente_ao_vivo": true,
+ "assistente_ao_vivo": false,
  "aviso_vida_baixa": true,
- "aviso_ouro": 1600
+ "aviso_ouro": 1600,
+ "dicas_inicio_segundos": 180,
+ "alertas_itens_meio_jogo": false
 }

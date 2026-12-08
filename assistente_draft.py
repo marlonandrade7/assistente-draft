@@ -929,7 +929,10 @@ def trabalhador(args, cfg, regras, saida, voz):
     relatorio = None
     aovivo = av.AoVivo(regras, analise)
     aovivo.cfg = cfg
-    narrar = cfg.get("assistente_ao_vivo", True)
+    narrar = cfg.get("assistente_ao_vivo", False)          # narração da partida inteira (desligada)
+    dicas_tempo = cfg.get("dicas_inicio_segundos", 180)     # runas/itens só são faladas no começo
+    itens_meio = cfg.get("alertas_itens_meio_jogo", False)  # alertas de build depois do começo
+    inicio_falado = False
     obj_secoes = []
     if args.simular:
         aovivo.ler = Simulador.ao_vivo_falso
@@ -950,8 +953,9 @@ def trabalhador(args, cfg, regras, saida, voz):
                 s = fonte.sessao()
                 if s:
                     out = analise.analisar(s)
+                    fala_build = next((f[1] for f in out["falas"] if f[0] == "build"), None)
                     draft = {"conds": out["conds"], "sugerido": out["sugerido"] or draft.get("sugerido"),
-                             "campeao": out["campeao"]}
+                             "campeao": out["campeao"], "fala_build": fala_build or draft.get("fala_build")}
                     ultimo_draft = out["secoes"]
                     saida.put((out["fase"], out["secoes"]))
                     for item in out["falas"]:
@@ -965,6 +969,7 @@ def trabalhador(args, cfg, regras, saida, voz):
                     pendente = fonte.id_partida() or "?"
                     espera_desde, vivo_secoes, obj_secoes = None, [], []
                     aovivo.nova_partida()
+                    ultimo_vivo, inicio_falado = 0, False
                     if voz_em_jogo and narrar:
                         voz.falar("Partida começando. Tô de olho, boa sorte!", 2)
                     try:
@@ -988,9 +993,14 @@ def trabalhador(args, cfg, regras, saida, voz):
                             itens_c = {}
                         r = aovivo.analisar(dados, draft.get("campeao"), itens_c)
                         vivo_secoes = r["secoes"]
-                        if voz_em_jogo:
+                        t_jogo = (dados.get("gameData") or {}).get("gameTime", 0) or 0
+                        if voz_em_jogo and (t_jogo <= dicas_tempo or itens_meio):
                             for f in r["falas"]:
                                 voz.falar(f, 2)
+                    if not inicio_falado:  # começo do jogo: lembra o ajuste de build do draft, uma vez
+                        inicio_falado = True
+                        if voz_em_jogo and draft.get("fala_build"):
+                            voz.falar("Lembrete de build: " + draft["fala_build"], 2)
                 manter = [x for x in ultimo_draft if x[0] == "Ajuste de build" or x[0].startswith("Sua lane")]
                 titulo = "Partida em andamento" + (f" — {fila_nome}" if fila_nome else "") + " — boa sorte!"
                 saida.put((titulo, obj_secoes + vivo_secoes + manter))
