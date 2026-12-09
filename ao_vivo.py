@@ -61,6 +61,8 @@ ALVOS = {
     "rm": {"AD": ["Presa de Malmortius", "Maw of Malmortius"], "AP": ["Véu da Banshee", "Banshee's Veil"],
            "cat": "resist_magica"},
 }
+# versão barata (só o componente) pra quando a ameaça aperta antes da hora dos itens de situação
+ALVOS_BARATOS = {"cura": {"AD": ["Chamado do Carrasco", "Executioner's Calling"], "AP": ["Orbe do Oblívio", "Oblivion Orb"]}}
 COND_ALVO = {"cura": "cura", "tanque": "pen", "mergulho": "defensivo", "ap": "rm", "ad": "defensivo"}
 CAT_NOMES = {
     "penetracao": ["Lord Dominik", "Último Sussurro", "Last Whisper", "Cajado do Vazio", "Void Staff", "Rompe-céu",
@@ -285,6 +287,32 @@ class AoVivo:
         achados = [i for i, d in itens_client.items() if _n(d.get("nome", "")) in alvo and d.get("preco", 0) > 0]
         return min(achados) if achados else None
 
+    def estado(self, dados, eu, itens_client):
+        """Como está o jogo pra você: itens fechados, valor em itens contra o seu oponente e abates do time."""
+        def valor(j):
+            return sum((itens_client.get(it.get("itemID")) or {}).get("preco", 0) for it in j.get("items", []))
+
+        def lendario(it):
+            d = itens_client.get(it.get("itemID")) or {}
+            return d.get("preco", 0) >= 2200 and "Boots" not in d.get("categorias", [])
+        jogadores = dados.get("allPlayers", [])
+        inimigos = [j for j in jogadores if j.get("team") != eu.get("team")]
+        pos = eu.get("position") or "BOTTOM"
+        opo = next((j for j in inimigos if j.get("position") == pos), None)
+        meus_abates = sum((j.get("scores") or {}).get("kills", 0) for j in jogadores if j.get("team") == eu.get("team"))
+        abates_deles = sum((j.get("scores") or {}).get("kills", 0) for j in inimigos)
+        dif = valor(eu) - valor(opo) if opo else 0
+        lend = sum(1 for it in eu.get("items", []) if lendario(it))
+        nota = dif / 1000 + (meus_abates - abates_deles) / 4  # itens contra o oponente + placar do time
+        if nota >= 1:
+            rotulo = "na frente"
+        elif nota <= -1.5:
+            rotulo = "atrás"
+        else:
+            rotulo = "equilibrado"
+        return {"lendarios": lend, "dif": dif, "opo": self._champ(opo)["nome"] if opo else None,
+                "abates": (meus_abates, abates_deles), "rotulo": rotulo}
+
     def ouro(self, dados, meu_campeao=None, itens_client=None, conds=None, cfg=None):
         """Avisos de ouro (funcionam com ou sem a narração ligada):
         - 'Já dá pra comprar X': X é o item que a partida está pedindo (alertas ao vivo e do draft),
@@ -312,9 +340,28 @@ class AoVivo:
         for cond in ("cura", "tanque", "mergulho", "ap", "ad"):
             if cond in (conds or {}) and COND_ALVO[cond] not in pedidos:
                 pedidos.append(COND_ALVO[cond])
-        falas, linha = [], None
+        # FASES DA BUILD: primeiro o núcleo de dano (2 itens lendários); item de situação só depois.
+        # Exceções que olham o jogo: atrás com assassino forte libera defensivo depois do 1º item;
+        # cura pesada deles libera só o componente barato (Chamado do Carrasco) depois do 1º item.
+        est = self.estado(dados, eu, itens_client)
+        nucleo = est["lendarios"] < 2
+        if est["rotulo"] == "atrás" and "defensivo" in pedidos:
+            pedidos.remove("defensivo")
+            pedidos.insert(0, "defensivo")
+        liberados = []
         for chave in pedidos:
-            alvo = ALVOS[chave]
+            if not nucleo:
+                liberados.append((chave, ALVOS[chave]))
+            elif est["lendarios"] >= 1 and chave == "defensivo" and est["rotulo"] == "atrás" \
+                    and "defensivo" in self.alvos_vivos:
+                liberados.append((chave, ALVOS[chave]))
+            elif est["lendarios"] >= 1 and chave == "cura" and "cura" in self.alvos_vivos:
+                liberados.append((chave, dict(ALVOS_BARATOS["cura"], cat="anticura")))
+        falas, linha = [], None
+        if nucleo and not liberados:
+            linha = (f"Fase da build: núcleo — feche seus itens de dano ({est['lendarios']} de 2). "
+                     "Item de situação (anti-cura, defensivo) vem depois.")
+        for chave, alvo in liberados:
             if tenho(alvo["cat"]):
                 continue
             iid = self._achar_item(alvo[tipo], itens_client)
@@ -360,10 +407,15 @@ class AoVivo:
                 if da_pra:
                     falas.append((3, f"Ouro parado, se a wave deixar, volta e compra {linha.split(': ', 1)[1].split(' — ')[0]}"))
                 else:
-                    falas.append((3, f"{ouro} de ouro parado, se a wave deixar, volta e compra"))
+                    falas.append((3, f"{ouro} de ouro parado, se a wave deixar, volta e fecha seu item de dano"
+                                  if nucleo else f"{ouro} de ouro parado, se a wave deixar, volta e compra"))
         for p, f in falas:
             self._registrar(t, f"falou: {f} (ouro {ouro})")
-        return falas, linha
+        jogo = f"Jogo: você {est['rotulo']}"
+        if est["opo"]:
+            jogo += f" ({'+' if est['dif'] >= 0 else ''}{est['dif']:,} em itens contra o {est['opo']}".replace(",", ".")
+            jogo += f"; abates {est['abates'][0]} × {est['abates'][1]})"
+        return falas, (linha + "\n" + jogo) if linha else jogo
 
     # ------------------------------------------------------------------ narração
     def acompanhar(self, dados, meu_campeao=None):

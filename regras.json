@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-09",
+ "versao": "2026-12-09b",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1018,44 +1018,44 @@
   {
    "cond": "cura",
    "min": 2,
-   "AD": "Anti-cura cedo: Lembrete Mortal (Mortal Reminder) ou Chamado do Carrasco no 1º back.",
-   "AP": "Anti-cura cedo: Morellonomicon (ou Orbe do Oblívio no 1º back).",
-   "fala": "compre anti-cura cedo"
+   "AD": "Muita cura deles: anti-cura como 3º item (Lembrete Mortal). Se apertar antes, só o Chamado do Carrasco (800) depois do 1º item — nunca de primeiro item.",
+   "AP": "Muita cura deles: Morellonomicon como 3º item; se apertar, Orbe do Oblívio depois do 1º item.",
+   "fala": "anti-cura só depois do segundo item"
   },
   {
    "cond": "cura",
    "min": 1,
-   "AD": "Tem cura do lado deles: considere Chamado do Carrasco num back.",
-   "AP": "Tem cura do lado deles: Orbe do Oblívio num back.",
+   "AD": "Tem cura do lado deles: anti-cura só se o jogo pedir, depois dos seus itens de dano.",
+   "AP": "Tem cura do lado deles: Orbe do Oblívio só se o jogo pedir, depois dos itens de dano.",
    "fala": null
   },
   {
    "cond": "tanque",
    "min": 2,
-   "AD": "Muito tanque: Saudações de Lord Dominik cedo; on-hit vai de Lâmina do Rei Destruído.",
-   "AP": "Muito tanque: Cajado do Vazio e Tormento de Liandry.",
-   "fala": "compre penetração cedo"
+   "AD": "Muito tanque: feche os 2 itens de dano e vá de Saudações de Lord Dominik como 3º; on-hit vai de Lâmina do Rei Destruído.",
+   "AP": "Muito tanque: Cajado do Vazio como 3º item.",
+   "fala": "penetração como terceiro item"
   },
   {
    "cond": "mergulho",
    "min": 2,
-   "AD": "Muito assassino/mergulho: Anjo Guardião ou Arco-escudo Imortal no 2º/3º item, e Barreira no lugar de Curar.",
-   "AP": "Muito assassino: Ampulheta de Zhonya cedo e Barreira.",
-   "fala": "pense em Anjo Guardião ou Zhonya e Barreira"
+   "AD": "Muito assassino: Barreira no lugar de Curar; Anjo Guardião ou Arco-escudo depois do 2º item (antes se estiver atrás).",
+   "AP": "Muito assassino: Barreira; Zhonya depois do 2º item (antes se estiver atrás).",
+   "fala": "Barreira, e item defensivo depois do segundo item"
   },
   {
    "cond": "ap",
    "min": 3,
-   "AD": "Dano mágico pesado: Presa de Malmortius ou Cimitarra Mercurial, e Passos de Mercúrio.",
-   "AP": "Dano mágico pesado: Véu da Banshee e Passos de Mercúrio.",
-   "fala": "faça resistência mágica"
+   "AD": "Dano mágico pesado: Passos de Mercúrio e Presa de Malmortius como 3º/4º item.",
+   "AP": "Dano mágico pesado: Passos de Mercúrio e Véu da Banshee como 3º/4º item.",
+   "fala": "Passos de Mercúrio"
   },
   {
    "cond": "ad",
    "min": 4,
-   "AD": "Quase tudo AD do lado deles: Botas Galvanizadas e Anjo Guardião valem muito.",
-   "AP": "Quase tudo AD: Zhonya e Botas Galvanizadas.",
-   "fala": "armadura vale ouro"
+   "AD": "Quase tudo AD: Botas Galvanizadas; Anjo Guardião como 3º/4º item.",
+   "AP": "Quase tudo AD: Botas Galvanizadas; Zhonya como 3º/4º item.",
+   "fala": "Botas Galvanizadas"
   },
   {
    "cond": "cc",

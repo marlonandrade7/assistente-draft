@@ -330,7 +330,7 @@ class Coach:
         for iid in eu["itens"]:
             if iid:
                 cats |= self._cat_item(nomes_itens.get(iid, ""))
-        if nomes_itens and minutos >= 20:
+        if nomes_itens and minutos >= 27:  # item de situação é 3º/4º item: só cobra em jogo longo
             for cond, motivo in conds.items():
                 cat = COND_ITEM.get(cond)
                 if not cat:
@@ -338,7 +338,7 @@ class Coach:
                 if cat in cats:
                     bom.append((2, f"Build certa: comprou {COND_TEXTO[cond]}, {motivo}."))
                 else:
-                    ruim.append((2, f"Faltou {COND_TEXTO[cond]}: {motivo}."))
+                    ruim.append((2, f"Faltou {COND_TEXTO[cond]} depois dos itens de dano: {motivo}."))
         if "mergulho" in conds and 7 in eu["feiticos"] and 21 not in eu["feiticos"]:
             ruim.append((1, "Contra tanto assassino, Barreira costuma ser melhor que Curar."))
 
