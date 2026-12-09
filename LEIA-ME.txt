@@ -36,11 +36,11 @@ COMO USAR (PC de jogo)
 4. Quer um .exe? Rode "gerar_exe.bat" uma vez; ele cria a pasta dist com AssistenteDraft.exe.
 
 VOZ
-Usa uma voz neural da Microsoft (a "Francisca", bem natural). Ela precisa de internet e do pacote
+Usa uma voz neural da Microsoft, bem natural. Ela precisa de internet e do pacote
 edge-tts, que o "iniciar.bat" instala sozinho na primeira vez. Frases repetidas ficam guardadas na pasta
 "cache_voz" e saem na hora. Sem internet, ele volta pra voz do Windows (Maria), que precisa estar instalada:
 Configurações > Hora e idioma > Fala > Adicionar vozes > Português (Brasil).
-Trocar a voz: no config.json, "voz_neural" aceita "pt-BR-FranciscaNeural" (padrão), "pt-BR-ThalitaMultilingualNeural"
+Trocar a voz: no config.json, "voz_neural" aceita a voz padrão, "pt-BR-ThalitaMultilingualNeural"
 ou "pt-BR-AntonioNeural" (masculina). "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%", "-5%"...).
 Deixe "voz_neural" vazio ("") pra usar sempre a voz do Windows.
 A janelinha mostra "Voz em uso" quando está parada: se aparecer "Windows (robótica)", a voz neural não está

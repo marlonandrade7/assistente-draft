@@ -656,7 +656,7 @@ class Voz:
         self.neural = neural or ""
         self.vel_neural = vel_neural or "+0%"
         self.falhas_neural = 0
-        self.status = f"neural ({self.neural.split('-')[2].replace('Neural', '')})" if self.neural else "Windows"
+        self.status = "neural (voz natural)" if self.neural else "Windows"
         self.log = os.path.join(PASTA, "voz_log.txt")
         self.cache = os.path.join(PASTA, "cache_voz")
         self.fila = queue.PriorityQueue()
@@ -746,7 +746,7 @@ class Voz:
             mci("play voz wait", None, 0, None)
             mci("close voz", None, 0, None)
             self.falhas_neural = 0
-            self.status = f"neural ({self.neural.split('-')[2].replace('Neural', '')})"
+            self.status = "neural (voz natural)"
             return True
         except Exception as e:
             self.falhas_neural += 1
