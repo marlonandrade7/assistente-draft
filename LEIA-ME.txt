@@ -36,17 +36,14 @@ COMO USAR (PC de jogo)
 4. Quer um .exe? Rode "gerar_exe.bat" uma vez; ele cria a pasta dist com AssistenteDraft.exe.
 
 VOZ
-Usa uma voz neural da Microsoft, bem natural. Ela precisa de internet e do pacote
-edge-tts, que o "iniciar.bat" instala sozinho na primeira vez. Frases repetidas ficam guardadas na pasta
-"cache_voz" e saem na hora. Sem internet, ele volta pra voz do Windows (Maria), que precisa estar instalada:
-Configurações > Hora e idioma > Fala > Adicionar vozes > Português (Brasil).
-Trocar a voz: no config.json, "voz_neural" aceita a voz padrão, "pt-BR-ThalitaMultilingualNeural"
-ou "pt-BR-AntonioNeural" (masculina). "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%", "-5%"...).
-Deixe "voz_neural" vazio ("") pra usar sempre a voz do Windows.
-A janelinha mostra "Voz em uso" quando está parada: se aparecer "Windows (robótica)", a voz neural não está
-funcionando (sem internet ou edge-tts não instalado). O motivo fica no arquivo voz_log.txt.
-Pronúncia: nomes de campeão e termos do jogo são falados do jeito brasileiro (Draven = "Dréiven", lane = "lêin",
-ADC = "atirador"). Se algum nome sair estranho, corrija no regras.json, em "pronuncia", escrevendo como se fala.
+Usa uma voz neural da Microsoft, bem natural (padrão: "pt-BR-ThalitaMultilingualNeural"). Ela é multilíngue:
+fala português e lê os termos em inglês do jeito certo no meio da frase (lane, all-in, Draven, Kai'Sa).
+Precisa de internet e do pacote edge-tts, que o "iniciar.bat" instala sozinho. Frases repetidas ficam na pasta
+"cache_voz" e saem na hora. Se a voz neural falhar, ele tenta outra (Antonio) e, por último, a voz do Windows.
+A janelinha mostra "Voz em uso" quando está parada; se aparecer "Windows (robótica)", o motivo fica no voz_log.txt.
+Trocar a voz: no config.json, "voz_neural" ("pt-BR-ThalitaMultilingualNeural" ou "pt-BR-AntonioNeural", masculina).
+"voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%"...). Deixe "voz_neural" vazio ("") pra usar a do Windows.
+Se algum nome sair errado, corrija no regras.json: "pronuncia_multilingue" (voz padrão) ou "pronuncia" (outras).
 
 DICAS NO COMEÇO DA PARTIDA (padrão)
 Nos primeiros 3 minutos ela fala as runas e feitiços da bot deles e lembra o ajuste de build do draft.

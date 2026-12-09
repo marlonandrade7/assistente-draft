@@ -650,9 +650,15 @@ class Voz:
         "$s.Speak($env:VOZ_TEXTO)"
     )
 
-    def __init__(self, ativa=True, velocidade=1, neural="pt-BR-FranciscaNeural", vel_neural="+5%"):
+    # vozes neurais em ordem de preferência. A multilíngue lê termos em inglês (lane, all-in, Draven)
+    # do jeito certo no meio da frase em português.
+    RESERVA = ["pt-BR-ThalitaMultilingualNeural", "pt-BR-AntonioNeural", "pt-BR-FranciscaNeural"]
+
+    def __init__(self, ativa=True, velocidade=1, neural="pt-BR-ThalitaMultilingualNeural", vel_neural="+5%"):
         self.ativa = ativa and os.name == "nt"
         self.vel = str(velocidade)
+        if neural == "pt-BR-FranciscaNeural":  # padrão antigo: troca pela multilíngue
+            neural = self.RESERVA[0]
         self.neural = neural or ""
         self.vel_neural = vel_neural or "+0%"
         self.falhas_neural = 0
@@ -664,10 +670,11 @@ class Voz:
         self._trava = threading.Lock()
         threading.Thread(target=self._loop, daemon=True).start()
 
-    TROCAS = [(r"\bADCs?\b", "atirador"), (r"\bCS\b", "farm"), (r"\bKDA\b", "K D A"),
-              (r"(\d+)x\b", r"\1 vezes"), (r"\bAP\b", "dano mágico"), (r"\bAD\b", "dano físico"),
-              (r"\bCC\b", "controle"), (r"\bR\b", "ultimate"), (r"\ball-in\b", "ól-in"),
-              (r"\bwave\b", "uêiv"), (r"\bpoke\b", "pôuk"), (r"\bbuild\b", "bild"), (r"\blane\b", "lêin")]
+    # trocas que valem pra qualquer voz (siglas que ela soletraria esquisito)
+    TROCAS = [(r"\bKDA\b", "K D A"), (r"(\d+)x\b", r"\1 vezes"), (r"\bCC\b", "controle"), (r"\bR\b", "ultimate")]
+    # só pras vozes que NÃO são multilíngues (elas leem inglês com sotaque de português)
+    TROCAS_PT = [(r"\bADCs?\b", "atirador"), (r"\bCS\b", "farm"), (r"\bAP\b", "dano mágico"),
+                 (r"\bAD\b", "dano físico")]
     # nomes do jeito que a gente fala no Brasil (o regras.json -> "pronuncia" pode completar ou corrigir)
     NOMES = {"Draven": "Dréiven", "Lucian": "Lúcian", "Caitlyn": "Kêitlin", "Jinx": "Djinx", "Kai'Sa": "Kaísa",
              "Kog'Maw": "Kóg Máu", "Ezreal": "Ézreal", "Jhin": "Djin", "Vayne": "Vêin", "Ashe": "Éch",
@@ -679,13 +686,16 @@ class Voz:
              "Kha'Zix": "Kazíks", "Rengar": "Rêngar", "Lord Dominik": "Lórd Dóminik", "Thornmail": "Tórnmeil"}
     extra = {}
 
-    @classmethod
-    def pronuncia(cls, texto):
-        """Ajusta termos do LoL pra voz em português não soletrar nem ler como palavra estranha."""
-        nomes = dict(cls.NOMES, **cls.extra)
+    extra_multi = {}
+
+    def pronuncia(self, texto):
+        """Ajusta o texto pra voz. A multilíngue já fala inglês direito: só troca siglas.
+        As outras recebem os nomes escritos do jeito que se fala (Draven -> Dréiven)."""
+        multi = "Multilingual" in self.neural and self.falhas_neural < 3
+        nomes = dict(self.extra_multi) if multi else dict(self.NOMES, **self.extra)
         for nome in sorted(nomes, key=len, reverse=True):
             texto = re.sub(r"(?<![\w'])" + re.escape(nome) + r"(?![\w'])", nomes[nome], texto)
-        for a, b in cls.TROCAS:
+        for a, b in self.TROCAS + ([] if multi else self.TROCAS_PT):
             texto = re.sub(a, b, texto)
         return texto
 
@@ -749,9 +759,16 @@ class Voz:
             self.status = "neural (voz natural)"
             return True
         except Exception as e:
+            self._registrar(f"voz neural {self.neural} falhou ({e!r})")
+            if "Multilingual" in self.neural or self.neural not in self.RESERVA:
+                # essa voz não respondeu: tenta a próxima da lista antes de cair na do Windows
+                prox = [v for v in self.RESERVA if v != self.neural and "Multilingual" not in v]
+                if prox and self.falhas_neural == 0:
+                    self.neural = prox[0]
+                    self._registrar(f"trocando pra voz {self.neural}")
+                    return self._neural(texto)
             self.falhas_neural += 1
             self.status = "Windows (robótica): a voz neural falhou, veja voz_log.txt"
-            self._registrar(f"voz neural falhou ({e!r}); usando a voz do Windows")
             return False
 
     def _windows(self, texto):
@@ -1172,8 +1189,9 @@ def main():
     args = ap.parse_args()
     cfg, regras = carregar_config()
     voz = Voz(cfg.get("voz", True), cfg.get("velocidade_voz", 1),
-              cfg.get("voz_neural", "pt-BR-FranciscaNeural"), cfg.get("voz_neural_velocidade", "+5%"))
+              cfg.get("voz_neural", "pt-BR-ThalitaMultilingualNeural"), cfg.get("voz_neural_velocidade", "+5%"))
     Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}
+    Voz.extra_multi = {k: v for k, v in (regras.get("pronuncia_multilingue") or {}).items() if not k.startswith("_")}
     voz.falar("Assistente pronta, bora jogar", 2, validade=60)
     saida = queue.Queue()
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()

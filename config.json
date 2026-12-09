@@ -38,7 +38,7 @@
  },
  "voz": true,
  "velocidade_voz": 1,
- "voz_neural": "pt-BR-FranciscaNeural",
+ "voz_neural": "pt-BR-ThalitaMultilingualNeural",
  "voz_neural_velocidade": "+5%",
  "lockfile": "",
  "url_regras": "https://raw.githubusercontent.com/marlonandrade7/assistente-draft/main/regras.json",
