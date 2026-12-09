@@ -259,7 +259,7 @@ class Analise:
     # --- lê a sessão do client
     def ler_sessao(self, s):
         eu_cell = s.get("localPlayerCellId")
-        aliados, inimigos, eu = [], [], None
+        aliados, inimigos, eu, sup = [], [], None, None
         for m in s.get("myTeam", []):
             cid = m.get("championId") or 0
             intencao = False
@@ -269,6 +269,8 @@ class Analise:
                 eu = {"id": cid, "intencao": intencao, "posicao": m.get("assignedPosition", "")}
             elif cid:
                 aliados.append(cid)
+                if m.get("assignedPosition") == "utility":
+                    sup = {"id": cid, "intencao": intencao}
         for m in s.get("theirTeam", []):
             if m.get("championId"):
                 inimigos.append(m["championId"])
@@ -292,7 +294,7 @@ class Analise:
             if cid and cid not in bans_aliados:
                 bans_aliados.append(cid)
         fase = (s.get("timer") or {}).get("phase", "")
-        return {"eu": eu, "aliados": aliados, "inimigos": inimigos, "bans_inim": bans_inim,
+        return {"eu": eu, "sup": sup, "aliados": aliados, "inimigos": inimigos, "bans_inim": bans_inim,
                 "bans_aliados": bans_aliados, "minha_acao": minha_acao, "fase_acao": fase_acao,
                 "fase": fase, "travado": travado}
 
@@ -335,8 +337,13 @@ class Analise:
         return textos, falas, planos
 
     # --- pontua cada ADC do pool
-    def pontuar(self, ali, ini, adcs_inimigos, planos, indisponiveis):
+    GANCHO = {"blitzcrank", "thresh", "pyke", "nautilus", "leona", "rell", "alistar", "rakan", "maokai", "braum"}
+    POKE_SUP = {"lux", "xerath", "zyra", "brand", "velkoz", "seraphine", "karma", "hwei", "neeko", "swain"}
+
+    def pontuar(self, ali, ini, adcs_inimigos, planos, indisponiveis, meu_sup=None, ini_inf=()):
         res = []
+        gancho = [i["nome"] for i in ini_inf if i["chave"] in self.GANCHO]
+        poke_sup = [i["nome"] for i in ini_inf if i["chave"] in self.POKE_SUP]
         for chave in self.pool:
             if chave in indisponiveis or chave not in self.perfis:
                 continue
@@ -350,13 +357,30 @@ class Analise:
                 if txt:
                     motivos.append((v, txt))
 
+            # sinergia com o SEU suporte (a lista de suportes de cada ADC fica no regras.json)
+            if meu_sup:
+                combina = {norm(x) for x in p.get("suportes", "").split(",")}
+                if meu_sup["chave"] in combina:
+                    add(3, f"combina muito com {meu_sup['nome']}")
+                elif "encantador" in meu_sup["grupos"] and "combo_engage" in tags and "precisa_peel" not in tags:
+                    add(-1, f"{meu_sup['nome']} não dá o engage que você precisa")
+                elif "engage" in meu_sup["grupos"] and "precisa_peel" in tags:
+                    add(-1, f"{meu_sup['nome']} protege pouco um hipercarry")
+            # suporte deles
+            if gancho:
+                if "imovel" in tags:
+                    add(-1.5, f"sofre contra o engage de {gancho[0]}")
+                elif "autoprotecao" in tags or "anti_all_in" in tags:
+                    add(1, f"escapa do engage de {gancho[0]}")
+            if poke_sup and ("alcance" in tags or "poke" in tags):
+                add(1, f"aguenta o poke de {poke_sup[0]}")
             # matchup de lane
             for adv in adcs_inimigos:
                 m = self.match.get(chave, {})
                 if adv["chave"] in m.get("ganha", ()):
-                    add(3, f"ganha a lane do {adv['nome']}")
+                    add(2.5, f"ganha a lane do {adv['nome']}")
                 elif adv["chave"] in m.get("perde", ()):
-                    add(-3, f"perde a lane pro {adv['nome']}")
+                    add(-4, f"perde a lane pro {adv['nome']}")
             if not adcs_inimigos:
                 if "blind_seguro" in tags:
                     add(1.5, "pick seguro sem ver o ADC deles")
@@ -390,7 +414,7 @@ class Analise:
             # nosso time
             if ali["encantador"] >= 1:
                 if "precisa_peel" in tags or "hipercarry" in tags:
-                    add(2.5, "seu suporte encantador protege hipercarry")
+                    add(1.5, "seu suporte encantador protege hipercarry")
                 if "combo_encantador" in tags:
                     add(2, "combina com suporte encantador")
             if ali["engage"] >= 2:
@@ -423,7 +447,9 @@ class Analise:
                     add(-1.5, f"seu histórico de {self.perfis[chave]['nome']} tá ruim ({reg[0]}V {reg[1]}D)")
             # preferência pessoal
             if chave in self.favs:
-                add(self.cfg.get("bonus_favorito", 1.5), None)
+                bonus = max(self.cfg.get("bonus_favorito", 2.5), 2.5)
+                perde = any(adv["chave"] in self.match.get(chave, {}).get("perde", ()) for adv in adcs_inimigos)
+                add(bonus / 2 if perde else bonus, None)  # favorito não salva matchup perdido
             motivos.sort(key=lambda m: -abs(m[0]))
             res.append((pts, chave, [t for v, t in motivos if v > 0][:3], [t for v, t in motivos if v < 0][:2]))
         res.sort(key=lambda x: -x[0])
@@ -510,9 +536,13 @@ class Analise:
         if minha:
             out["campeao"] = minha["chave"]
 
+        meu_sup = self.info(e["sup"]["id"]) if e.get("sup") else None
+        if meu_sup:
+            out["secoes"].append(("Seu suporte", [f"{meu_sup['nome']}" + (" (ainda escolhendo)" if e["sup"]["intencao"] else "")
+                                                  + " — as sugestões já levam em conta."]))
         # sugestão de pick (até travar)
         if not e["travado"]:
-            ranking = self.pontuar(ali, ini, adcs_ini, planos, indisp)
+            ranking = self.pontuar(ali, ini, adcs_ini, planos, indisp, meu_sup, ini_inf)
             if ranking:
                 linhas = []
                 for pts, chave, pros, contras in ranking[:3]:
@@ -526,12 +556,22 @@ class Analise:
                 else:
                     titulo += " (ADC deles ainda não apareceu)"
                 out["secoes"].append((titulo, linhas))
-                top_pts, top, pros, _ = ranking[0]
+                # a voz fica nos seus favoritos; só sugere outro se ele for MUITO melhor nesse jogo
+                fav = next((r for r in ranking if r[1] in self.favs), None)
+                melhor = ranking[0]
+                fav_perde = fav and any("perde a lane" in c for c in fav[3])
+                if fav and melhor[1] not in self.favs and melhor[0] - fav[0] < (1 if fav_perde else 3):
+                    melhor = fav
+                top_pts, top, pros, _ = melhor
                 out["sugerido"] = top
-                segundo = ranking[1][0] if len(ranking) > 1 else -99
+                if fav and fav not in ranking[:3]:
+                    linhas.append(f"{self.nome(fav[1])} (seu favorito) — " + ("; ".join(fav[2]) or "encaixa bem")
+                                  + (" (atenção: " + "; ".join(fav[3]) + ")" if fav[3] else ""))
+                outros = [r[0] for r in ranking if r[1] != top]
+                segundo = outros[0] if outros else -99
                 if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
                     frase = f"Vai de {self.falar_nome(top)}"
-                    if top_pts - segundo >= 3:
+                    if top not in self.favs or top_pts - segundo >= 3:
                         frase = f"Jogo perfeito pra {self.falar_nome(top)}"
                     if pros:
                         frase += ", " + pros[0]

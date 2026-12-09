@@ -4,6 +4,10 @@ ASSISTENTE DE DRAFT - ADC (bot lane)
 O QUE ELE FAZ
 - Na tela de seleção de campeões, lê os picks e bans (só campeões, nunca nomes de jogadores).
 - Sugere o melhor ADC pro jogo (top 3 com o motivo) e fala em voz: "Jogo perfeito pra Michelle, seu time tá muito AD".
+  Leva em conta o SEU suporte (mesmo só no hover): cada ADC tem no regras.json a lista de suportes que combinam
+  ("combina muito com Lulu"), e o suporte deles também pesa (engage/gancho pune ADC imóvel; poke favorece alcance).
+  A voz fica nos seus favoritos e só puxa outro campeão quando ele é bem melhor naquele jogo, ou quando o seu
+  favorito perde a lane pro ADC deles. A janela sempre mostra o seu melhor favorito, mesmo fora do top 3.
 - Se você cair em outra rota (autofill), avisa na hora ("Atenção, você caiu de suporte"), desliga as sugestões
   de ADC e mostra o que o time precisa (dano físico/mágico, frontline, engage; de suporte, quais combinam
   com o seu ADC). Em jogo, lê as runas do seu oponente direto, e o coach avalia de acordo com a rota.
