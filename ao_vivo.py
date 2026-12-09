@@ -68,7 +68,8 @@ APELIDOS_ITENS = {
     6675: "a Navori", 3124: "a Guinsoo", 3123: "o Chamado do Carrasco", 3035: "o Último Sussurro",
     3026: "o Anjo", 6673: "o Arco-escudo", 3157: "a Zhonya", 3135: "o Cajado do Vazio", 3165: "o Morello",
     3916: "o Orbe", 3156: "a Malmortius", 3102: "a Banshee", 3139: "a Cimitarra", 3091: "o Fim da Razão",
-    3302: "a Terminus", 3508: "o Ceifador", 6694: "o Rancor",
+    1038: "a B.F.", 3032: "a Yun Tal", 3004: "a Manamune", 3078: "a Trinity", 3115: "o Nashor", 3118: "a Malignância",
+    6655: "o Luden", 4645: "a Chama Sombria", 3089: "o Rabadon", 3302: "a Terminus", 3508: "o Ceifador", 6694: "o Rancor",
 }
 # itens de dano de ADC, na ordem em que costumam ser fechados (pra fase núcleo: "já pode fechar o Gume")
 NUCLEO_ADC = [3031, 6676, 3153, 6672, 3046, 3094, 3085, 6675, 3124, 3072, 3508, 3302, 6694]
@@ -116,8 +117,26 @@ class AoVivo:
         self.alertas = set()
         self.obj = {**OBJETIVOS_PADRAO, **regras.get("objetivos", {})}
         self.apelidos_itens = {int(k): v for k, v in (regras.get("apelidos_itens") or {}).items() if str(k).isdigit()}
+        self.nucleos = {_n(k): v for k, v in (regras.get("nucleo") or {}).items() if not k.startswith("_")}
         self.cfg = {}
         self.nova_partida()
+
+    def plano_nucleo(self, chave_champ, contexto, meus_ids=()):
+        """Núcleo do campeão adaptado à partida: [(etapa, item escolhido, motivo da troca ou None, já tem?)]."""
+        plano = []
+        for n, etapa in enumerate(self.nucleos.get(chave_champ, []), 1):
+            item, motivo = etapa["padrao"], None
+            alt = etapa.get("alternativo")
+            if alt and alt in meus_ids:
+                item = alt
+            elif alt and etapa["padrao"] not in meus_ids:
+                bate = [c for c in etapa.get("alt_quando", []) if c in contexto]
+                if bate:
+                    item = alt
+                    motivo = {"na_frente": "você está na frente", "atras": "você está atrás",
+                              "poucos_tanques": "eles têm pouco tanque", "muitos_tanques": "eles têm muito tanque"}[bate[0]]
+            plano.append((n, item, motivo, item in meus_ids))
+        return plano
 
     def nova_partida(self):
         """Zera o que a narração lembra (chamado no começo de cada partida)."""
@@ -368,21 +387,60 @@ class AoVivo:
         if est["rotulo"] == "atrás" and "defensivo" in pedidos:
             pedidos.remove("defensivo")
             pedidos.insert(0, "defensivo")
-        liberados = []
+        liberados, nota_cura = [], None
         for chave in pedidos:
             if not nucleo:
                 liberados.append((chave, ALVOS[chave]))
             elif est["lendarios"] >= 1 and chave == "defensivo" and est["rotulo"] == "atrás" \
                     and "defensivo" in self.alvos_vivos:
                 liberados.append((chave, ALVOS[chave]))
-            elif est["lendarios"] >= 1 and chave == "cura" and "cura" in self.alvos_vivos:
-                liberados.append((chave, dict(ALVOS_BARATOS["cura"], cat="anticura")))
+            elif est["lendarios"] >= 1 and chave == "cura" and "cura" in self.alvos_vivos and not tenho("anticura"):
+                barato = self._achar_item(ALVOS_BARATOS["cura"][tipo], itens_client)
+                if barato:  # só lembrete na janela: o núcleo continua sendo a prioridade
+                    nota_cura = (f"Se a cura deles apertar: {itens_client[barato].get('nome')} "
+                                 f"({itens_client[barato].get('preco', 0)} de ouro) num back com sobra.")
         falas, linha, alvo_iid = [], None, None
         if nucleo and not liberados:
-            linha = (f"Fase da build: núcleo — feche seus itens de dano ({est['lendarios']} de 2). "
-                     "Item de situação (anti-cura, defensivo) vem depois.")
-            # já dá pra fechar algum item de dano com os componentes que você tem? ("já pode fechar o Gume")
-            for iid in NUCLEO_ADC if tipo == "AD" else []:
+            linha = None
+            # núcleo do SEU campeão, adaptado à partida (regras.json -> "nucleo")
+            info_eu = self._champ(eu)
+            tanques = sum(1 for j in dados.get("allPlayers", [])
+                          if j.get("team") != eu.get("team") and "tanque" in self._champ(j)["grupos"])
+            contexto = {est["rotulo"].replace("na frente", "na_frente").replace("atrás", "atras"),
+                        "muitos_tanques" if tanques >= 2 else "poucos_tanques"}
+            plano = self.plano_nucleo(info_eu["chave"], contexto, meus_ids)
+            proxima = next(((n, it, mot) for n, it, mot, tem in plano if not tem and it in itens_client), None)
+            if proxima:
+                n, iid, mot = proxima
+                d = itens_client[iid]
+                comps = [c for c in (d.get("de") or []) if c in meus_ids]
+                custo = d.get("preco", 0) - sum((itens_client.get(c) or {}).get("preco", 0) for c in comps)
+                resumo = " → ".join(itens_client.get(it, {}).get("nome", str(it)) + (" ✓" if tem else "")
+                                    for _, it, _, tem in plano if it in itens_client)
+                linha = f"Núcleo de {info_eu['nome']}: {resumo}"
+                linha += f"\nPróximo: {d.get('nome')}" + (f" (trocado: {mot})" if mot else "")
+                alvo_iid = iid
+                if ouro >= custo:
+                    linha += " — já dá pra fechar!"
+                    if self.ouro_avisado.get(iid) != "inteiro":
+                        self.ouro_avisado[iid] = "inteiro"
+                        self.cooldown["ouro"] = time.time()
+                        falas.append((2, f"Já pode fechar {self.apelido(iid, itens_client)}"
+                                      + (f", melhor que o padrão porque {mot}" if mot and n == 1 else "")))
+                else:
+                    linha += f" — faltam {custo - ouro} de ouro."
+                    faltam = [c for c in (d.get("de") or []) if c not in meus_ids and c in itens_client]
+                    cabem = [c for c in faltam if 900 <= itens_client[c].get("preco", 0) <= ouro]
+                    if cabem:
+                        comp = max(cabem, key=lambda c: itens_client[c].get("preco", 0))
+                        if self.ouro_avisado.get(iid) not in ("inteiro", comp):
+                            self.ouro_avisado[iid] = comp
+                            falas.append((2, f"Dá pra comprar {self.apelido(comp, itens_client)}, que vira "
+                                             f"{self.apelido(iid, itens_client).split(' ', 1)[-1]}"))
+                    if ouro < custo * 0.4:
+                        self.ouro_avisado.pop(iid, None)
+            # campeão sem núcleo cadastrado: fecha o item de dano que você já começou ("já pode fechar o Gume")
+            for iid in (NUCLEO_ADC if tipo == "AD" and not proxima else []):
                 d = itens_client.get(iid)
                 if not d or iid in meus_ids:
                     continue
@@ -392,7 +450,7 @@ class AoVivo:
                 custo = d.get("preco", 0) - sum((itens_client.get(c) or {}).get("preco", 0) for c in comps)
                 if ouro >= custo:
                     alvo_iid = iid
-                    linha = f"Próxima compra: {d.get('nome')} — já dá pra fechar!\n" + linha
+                    linha = f"Próxima compra: {d.get('nome')} — já dá pra fechar!\n" + (linha or "")
                     if self.ouro_avisado.get(iid) != "inteiro":
                         self.ouro_avisado[iid] = "inteiro"
                         self.cooldown["ouro"] = time.time()
@@ -432,6 +490,8 @@ class AoVivo:
                     self.ouro_avisado.pop(iid, None)
             break
         da_pra = linha is not None and ("já dá pra comprar!" in linha or "já dá pra fechar!" in linha)
+        if nucleo and not liberados and linha is None:
+            linha = f"Fase da build: núcleo — feche seus itens de dano ({est['lendarios']} de 2)."
         if eu.get("isDead"):
             # acabou de morrer: aproveita a loja (sem anunciar a morte)
             if not self.morto_ouro and not falas and ouro >= 900:
@@ -452,7 +512,9 @@ class AoVivo:
                                   if nucleo else f"{ouro} de ouro parado, se a wave deixar, volta e compra"))
         for p, f in falas:
             self._registrar(t, f"falou: {f} (ouro {ouro})")
-        jogo = f"Jogo: você {est['rotulo']}"
+        if nota_cura:
+            linha = (linha + "\n" + nota_cura) if linha else nota_cura
+        jogo = "Jogo: equilibrado" if est["rotulo"] == "equilibrado" else f"Jogo: você {est['rotulo']}"
         if est["opo"]:
             jogo += f" ({'+' if est['dif'] >= 0 else ''}{est['dif']:,} em itens contra o {est['opo']}".replace(",", ".")
             jogo += f"; abates {est['abates'][0]} × {est['abates'][1]})"

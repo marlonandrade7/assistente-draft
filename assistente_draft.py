@@ -631,6 +631,22 @@ class Analise:
             if p:
                 linhas.append("Dica: " + p["dica"])
             tb, fb = self.dicas_build(minha, ini)
+            nuc = (self.r.get("nucleo") or {}).get(self.perfis.get(minha["chave"], {}).get("nome", ""), [])
+            if nuc:
+                ctx_t = "muitos_tanques" if ini["tanque"] >= 2 else "poucos_tanques"
+                partes = []
+                for n, etapa in enumerate(nuc, 1):
+                    alt = etapa.get("alternativo")
+                    txt = f"{n}º {self.nome_item(etapa['padrao'])}"
+                    if alt and ctx_t in etapa.get("alt_quando", []):
+                        txt = f"{n}º {self.nome_item(alt)} (eles têm {'muito' if ctx_t == 'muitos_tanques' else 'pouco'} tanque)"
+                    elif alt:
+                        quando = ", ".join({"na_frente": "se estiver na frente", "atras": "se estiver atrás",
+                                            "poucos_tanques": "se tiverem pouco tanque",
+                                            "muitos_tanques": "se tiverem muito tanque"}[q] for q in etapa["alt_quando"])
+                        txt += f" (ou {self.nome_item(alt)} {quando})"
+                    partes.append(txt)
+                linhas.append("Núcleo: " + " → ".join(partes) + ". Item de situação depois.")
             if linhas:
                 out["secoes"].append((f"Sua lane de {self.nome(minha['chave'])}", linhas))
             if tb:
@@ -689,6 +705,12 @@ class Analise:
                 if fb:
                     out["falas"].append(("build", ", ".join(f.rstrip(".") for f in fb[:2])))
         return out
+
+    def nome_item(self, iid):
+        try:
+            return (self.fonte.itens_detalhados().get(iid) or {}).get("nome") or str(iid)
+        except Exception:
+            return str(iid)
 
     def match_nome(self, chave):
         return self.perfis[chave]["nome"] if chave in self.perfis else chave
@@ -910,7 +932,9 @@ class Simulador:
              1038: ("Espada Longa B.F.", [], 1300), 3123: ("Chamado do Carrasco", [], 800),
              3033: ("Lembrete Mortal", ["ArmorPenetration"], 3000, [3123, 3035]), 3075: ("Armadura de Espinhos", ["Armor"], 2450),
              3143: ("Presságio de Randuin", ["Armor", "Health"], 2700), 3068: ("Égide Solar", ["Armor", "Health"], 2700),
-             6610: ("Céu Partido", ["Health"], 3100), 3072: ("Sedenta por Sangue", ["LifeSteal"], 3400)}
+             6610: ("Céu Partido", ["Health"], 3100), 3072: ("Sedenta por Sangue", ["LifeSteal"], 3400),
+             3032: ("Yun Tal Flechas Selvagens", ["CriticalStrike"], 3000, [1038]), 6672: ("Mata-Cráquens", ["AttackSpeed"], 3000),
+             3153: ("Lâmina do Rei Destruído", ["LifeSteal"], 3200), 3124: ("Lâmina da Fúria de Guinsoo", ["AttackSpeed"], 3000)}
 
     def itens(self):
         return {i: v[0] for i, v in self.ITENS.items()}

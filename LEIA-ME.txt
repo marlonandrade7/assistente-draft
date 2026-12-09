@@ -34,6 +34,11 @@ O QUE ELE FAZ
   o nome oficial; a voz usa o apelido: "Já pode fechar o Gume", "a Espada do Rei", "a Coletora", "o Dominik",
   "Dá pra comprar o Último Sussurro, que vira Dominik". Na fase do núcleo, ela avisa quando dá pra fechar o item
   de dano que você já começou (pelos componentes na sua mochila). Apelidos: regras.json -> "apelidos_itens".
+  NÚCLEO POR CAMPEÃO (regras.json -> "nucleo"): cada ADC tem os itens principais na ordem, com uma alternativa
+  pra quando o jogo pede (ex.: Vayne vai de Espada do Rei, mas troca pra Mata-Cráquens se você estiver na frente
+  ou eles tiverem pouco tanque). Depois que você trava o campeão, a janela mostra o núcleo da partida; em jogo,
+  mostra "Núcleo de Vayne: Espada do Rei ✓ → Guinsoo → Terminus" e a voz avisa "Já pode fechar a Guinsoo".
+  A narração da partida inteira (dragão, vida baixa...) continua desligada; ouro e itens funcionam sem ela.
 - COACH no fim da partida: nota, o que continuar fazendo, o que melhorar, uma leitura do seu dano (se faltou
   estar nas lutas ou bater nelas) e todos os números da partida na janela e no .txt. A voz fala só um resumo
   curto ("coach_fala_completa": true no config pra ela ler o relatório inteiro). Analisa farm, CS aos 10 min, mortes
