@@ -30,6 +30,10 @@ O QUE ELE FAZ
   Ele lê o jogo (seus itens contra o seu oponente + placar de abates) e mostra "Jogo: você na frente/atrás".
   Exceções: atrás e com assassino forte deles, libera o defensivo depois do 1º item; muita cura deles,
   libera só o componente barato (Chamado do Carrasco / Orbe do Oblívio) depois do 1º item. Nunca de primeiro item.
+  Itens são achados pelo código (não pelo nome), então funcionam em qualquer idioma do client. Na janela aparece
+  o nome oficial; a voz usa o apelido: "Já pode fechar o Gume", "a Espada do Rei", "a Coletora", "o Dominik",
+  "Dá pra comprar o Último Sussurro, que vira Dominik". Na fase do núcleo, ela avisa quando dá pra fechar o item
+  de dano que você já começou (pelos componentes na sua mochila). Apelidos: regras.json -> "apelidos_itens".
 - COACH no fim da partida: nota, o que continuar fazendo, o que melhorar, uma leitura do seu dano (se faltou
   estar nas lutas ou bater nelas) e todos os números da partida na janela e no .txt. A voz fala só um resumo
   curto ("coach_fala_completa": true no config pra ela ler o relatório inteiro). Analisa farm, CS aos 10 min, mortes

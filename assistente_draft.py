@@ -756,7 +756,7 @@ class Voz:
              "Lucian ganha sua lane, jogue seguro no começo", "Empurra a wave e pressiona a torre",
              "Suporte de poke, fique atrás dos minions", "Lembrete de build, compre penetração cedo",
              "Seu suporte encantador protege hipercarry", "Bane o Draven", "Vai de Kai'Sa, combina muito com Nautilus",
-             "Jogo perfeito pra Michelle", "Kog'Maw e Miss Fortune", "Já dá pra comprar Saudações de Lord Dominik",
+             "Jogo perfeito pra Michelle", "Kog'Maw e Miss Fortune", "Já dá pra comprar Lembranças do Lorde Dominik",
              "Eles têm muito burst, guarde o flash", "Cuidado com gank, o jungle deles sumiu"]
 
     def pronuncia(self, texto):
@@ -903,10 +903,10 @@ class Simulador:
     def fim_de_jogo(self):
         return None
 
-    ITENS = {1001: ("Botas", [], 300), 3031: ("Gume do Infinito", ["CriticalStrike"], 3400),
+    ITENS = {1001: ("Botas", [], 300), 3031: ("Gume do Infinito", ["CriticalStrike"], 3400, [1038]),
              3094: ("Canhão Fumegante", ["CriticalStrike"], 2800), 3046: ("Dançarina Fantasma", ["CriticalStrike"], 2800),
              3035: ("Último Sussurro", ["ArmorPenetration"], 1450),
-             3036: ("Saudações de Lord Dominik", ["ArmorPenetration"], 3000, [3035, 1038]),
+             3036: ("Lembranças do Lorde Dominik", ["ArmorPenetration"], 3000, [3035, 1038]),
              1038: ("Espada Longa B.F.", [], 1300), 3123: ("Chamado do Carrasco", [], 800),
              3033: ("Lembrete Mortal", ["ArmorPenetration"], 3000, [3123, 3035]), 3075: ("Armadura de Espinhos", ["Armor"], 2450),
              3143: ("Presságio de Randuin", ["Armor", "Health"], 2700), 3068: ("Égide Solar", ["Armor", "Health"], 2700),

@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-09b",
+ "versao": "2026-12-09c",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1032,7 +1032,7 @@
   {
    "cond": "tanque",
    "min": 2,
-   "AD": "Muito tanque: feche os 2 itens de dano e vá de Saudações de Lord Dominik como 3º; on-hit vai de Lâmina do Rei Destruído.",
+   "AD": "Muito tanque: feche os 2 itens de dano e vá de Lembranças do Lorde Dominik como 3º; on-hit vai de Lâmina do Rei Destruído.",
    "AP": "Muito tanque: Cajado do Vazio como 3º item.",
    "fala": "penetração como terceiro item"
   },
@@ -1108,5 +1108,8 @@
   "Ezreal": 1,
   "Nilah": 1,
   "Kalista": 1
+ },
+ "apelidos_itens": {
+  "_sobre": "Como a voz chama cada item, pelo código do item. Ex.: \"3031\": \"o Gume\". Vale mais que a lista interna."
  }
 }

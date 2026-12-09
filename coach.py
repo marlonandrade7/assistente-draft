@@ -24,7 +24,7 @@ ITENS_PADRAO = {
     "anticura": ["Lembrete Mortal", "Mortal Reminder", "Chamado do Carrasco", "Executioner's Calling",
                  "Morellonomicon", "Orbe do Oblívio", "Oblivion Orb", "Chempunk", "Quimiopunk",
                  "Thornmail", "Armadura de Espinhos", "Bramble Vest", "Colete de Espinhos"],
-    "penetracao": ["Lord Dominik", "Last Whisper", "Último Sussurro", "Cajado do Vazio", "Void Staff",
+    "penetracao": ["Dominik", "Last Whisper", "Último Sussurro", "Cajado do Vazio", "Void Staff",
                    "Lâmina do Rei Destruído", "Blade of The Ruined King", "Kraken", "Rompe-céu",
                    "Tormento de Liandry", "Liandry"],
     "defensivo": ["Anjo Guardião", "Guardian Angel", "Arco-escudo Imortal", "Immortal Shieldbow",

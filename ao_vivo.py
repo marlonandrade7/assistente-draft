@@ -51,21 +51,32 @@ CURA_INIMIGA = ["Céu Partido", "Sundered Sky", "Semblante Espiritual", "Spirit 
                 "Fio da Noite"]
 
 
-# o que comprar pra cada ameaça (nomes como no client em português e em inglês)
+# o que comprar pra cada ameaça: pelo CÓDIGO do item (não muda com o idioma do client); o nome é só reserva
 ALVOS = {
-    "pen": {"AD": ["Saudações de Lord Dominik", "Lord Dominik's Regards"], "AP": ["Cajado do Vazio", "Void Staff"],
+    "pen": {"AD": [3036, "Lembranças do Lorde Dominik", "Lord Dominik's Regards"], "AP": [3135, "Cajado do Vazio", "Void Staff"],
             "cat": "penetracao"},
-    "cura": {"AD": ["Lembrete Mortal", "Mortal Reminder"], "AP": ["Morellonomicon"], "cat": "anticura"},
-    "defensivo": {"AD": ["Anjo Guardião", "Guardian Angel"], "AP": ["Ampulheta de Zhonya", "Zhonya's Hourglass"],
+    "cura": {"AD": [3033, "Lembrete Mortal", "Mortal Reminder"], "AP": [3165, "Morellonomicon"], "cat": "anticura"},
+    "defensivo": {"AD": [3026, "Anjo Guardião", "Guardian Angel"], "AP": [3157, "Ampulheta de Zhonya", "Zhonya's Hourglass"],
                   "cat": "defensivo"},
-    "rm": {"AD": ["Presa de Malmortius", "Maw of Malmortius"], "AP": ["Véu da Banshee", "Banshee's Veil"],
+    "rm": {"AD": [3156, "Presa de Malmortius", "Maw of Malmortius"], "AP": [3102, "Véu da Banshee", "Banshee's Veil"],
            "cat": "resist_magica"},
 }
+# como a voz chama cada item (do jeito que se fala no jogo). Dá pra completar no regras.json -> "apelidos_itens".
+APELIDOS_ITENS = {
+    3031: "o Gume", 3153: "a Espada do Rei", 6676: "a Coletora", 6672: "o Kraken", 3046: "a Dançarina",
+    3094: "o Canhão", 3085: "o Furacão", 3072: "a Sedenta", 3036: "o Dominik", 3033: "o Lembrete",
+    6675: "a Navori", 3124: "a Guinsoo", 3123: "o Chamado do Carrasco", 3035: "o Último Sussurro",
+    3026: "o Anjo", 6673: "o Arco-escudo", 3157: "a Zhonya", 3135: "o Cajado do Vazio", 3165: "o Morello",
+    3916: "o Orbe", 3156: "a Malmortius", 3102: "a Banshee", 3139: "a Cimitarra", 3091: "o Fim da Razão",
+    3302: "a Terminus", 3508: "o Ceifador", 6694: "o Rancor",
+}
+# itens de dano de ADC, na ordem em que costumam ser fechados (pra fase núcleo: "já pode fechar o Gume")
+NUCLEO_ADC = [3031, 6676, 3153, 6672, 3046, 3094, 3085, 6675, 3124, 3072, 3508, 3302, 6694]
 # versão barata (só o componente) pra quando a ameaça aperta antes da hora dos itens de situação
-ALVOS_BARATOS = {"cura": {"AD": ["Chamado do Carrasco", "Executioner's Calling"], "AP": ["Orbe do Oblívio", "Oblivion Orb"]}}
+ALVOS_BARATOS = {"cura": {"AD": [3123, "Chamado do Carrasco", "Executioner's Calling"], "AP": [3916, "Orbe do Oblívio", "Oblivion Orb"]}}
 COND_ALVO = {"cura": "cura", "tanque": "pen", "mergulho": "defensivo", "ap": "rm", "ad": "defensivo"}
 CAT_NOMES = {
-    "penetracao": ["Lord Dominik", "Último Sussurro", "Last Whisper", "Cajado do Vazio", "Void Staff", "Rompe-céu",
+    "penetracao": ["Dominik", "Último Sussurro", "Last Whisper", "Cajado do Vazio", "Void Staff", "Rompe-céu",
                    "Serylda", "Rancor"],
     "anticura": ANTICURA,
     "defensivo": ["Anjo Guardião", "Guardian Angel", "Arco-escudo", "Shieldbow", "Zhonya", "Cimitarra Mercurial",
@@ -104,6 +115,7 @@ class AoVivo:
         self.ctx.verify_mode = ssl.CERT_NONE
         self.alertas = set()
         self.obj = {**OBJETIVOS_PADRAO, **regras.get("objetivos", {})}
+        self.apelidos_itens = {int(k): v for k, v in (regras.get("apelidos_itens") or {}).items() if str(k).isdigit()}
         self.cfg = {}
         self.nova_partida()
 
@@ -254,7 +266,7 @@ class AoVivo:
         self.alvos_vivos = []
         resist = rm if sou_ap else armadura
         if resist >= 3 and not tenho_pen:
-            item = "Cajado do Vazio" if sou_ap else "Saudações de Lord Dominik ou Último Sussurro"
+            item = "Cajado do Vazio" if sou_ap else "Lembranças do Lorde Dominik ou Último Sussurro"
             build.append(("pen", f"Eles já fecharam {resist} itens de {'resistência mágica' if sou_ap else 'armadura'}: "
                                  f"hora de penetração ({item}).", "Eles fecharam resistência, hora de penetração"))
             self.alvos_vivos.append("pen")
@@ -282,10 +294,18 @@ class AoVivo:
         return {"secoes": secoes, "falas": falas}
 
     # ------------------------------------------------------------------ ouro
-    def _achar_item(self, nomes, itens_client):
-        alvo = {_n(x) for x in nomes}
+    def _achar_item(self, chaves, itens_client):
+        """Acha o item pelo código (o jeito certo); se o código não existir mais, tenta pelo nome."""
+        for c in chaves:
+            if isinstance(c, int) and c in itens_client:
+                return c
+        alvo = {_n(x) for x in chaves if isinstance(x, str)}
         achados = [i for i, d in itens_client.items() if _n(d.get("nome", "")) in alvo and d.get("preco", 0) > 0]
         return min(achados) if achados else None
+
+    def apelido(self, iid, itens_client):
+        """Nome curto pra voz: 'o Gume', 'a Coletora'. Sem apelido, usa o nome do client."""
+        return self.apelidos_itens.get(iid) or APELIDOS_ITENS.get(iid) or (itens_client.get(iid) or {}).get("nome", "o item")
 
     def estado(self, dados, eu, itens_client):
         """Como está o jogo pra você: itens fechados, valor em itens contra o seu oponente e abates do time."""
@@ -357,10 +377,29 @@ class AoVivo:
                 liberados.append((chave, ALVOS[chave]))
             elif est["lendarios"] >= 1 and chave == "cura" and "cura" in self.alvos_vivos:
                 liberados.append((chave, dict(ALVOS_BARATOS["cura"], cat="anticura")))
-        falas, linha = [], None
+        falas, linha, alvo_iid = [], None, None
         if nucleo and not liberados:
             linha = (f"Fase da build: núcleo — feche seus itens de dano ({est['lendarios']} de 2). "
                      "Item de situação (anti-cura, defensivo) vem depois.")
+            # já dá pra fechar algum item de dano com os componentes que você tem? ("já pode fechar o Gume")
+            for iid in NUCLEO_ADC if tipo == "AD" else []:
+                d = itens_client.get(iid)
+                if not d or iid in meus_ids:
+                    continue
+                comps = [c for c in (d.get("de") or []) if c in meus_ids]
+                if not comps:
+                    continue  # só sugere o item que você já começou
+                custo = d.get("preco", 0) - sum((itens_client.get(c) or {}).get("preco", 0) for c in comps)
+                if ouro >= custo:
+                    alvo_iid = iid
+                    linha = f"Próxima compra: {d.get('nome')} — já dá pra fechar!\n" + linha
+                    if self.ouro_avisado.get(iid) != "inteiro":
+                        self.ouro_avisado[iid] = "inteiro"
+                        self.cooldown["ouro"] = time.time()
+                        falas.append((2, f"Já pode fechar {self.apelido(iid, itens_client)}"))
+                elif ouro < custo * 0.4:
+                    self.ouro_avisado.pop(iid, None)
+                break
         for chave, alvo in liberados:
             if tenho(alvo["cat"]):
                 continue
@@ -371,12 +410,13 @@ class AoVivo:
             comps = [c for c in (d.get("de") or []) if c in meus_ids]
             custo = d.get("preco", 0) - sum((itens_client.get(c) or {}).get("preco", 0) for c in comps)
             nome = d.get("nome")
+            alvo_iid = iid
             if ouro >= custo:
                 linha = f"Próxima compra: {nome} — já dá pra comprar!"
                 if self.ouro_avisado.get(iid) != "inteiro":
                     self.ouro_avisado[iid] = "inteiro"
                     self.cooldown["ouro"] = time.time()  # não repete com 'ouro parado' logo em seguida
-                    falas.append((2, f"Já dá pra comprar {nome}"))
+                    falas.append((2, f"Já pode fechar {self.apelido(iid, itens_client)}"))
             else:
                 linha = f"Próxima compra: {nome} — faltam {custo - ouro} de ouro."
                 # componente mais caro que ainda não tem e que cabe no bolso
@@ -386,16 +426,17 @@ class AoVivo:
                     comp = max(cabem, key=lambda c: itens_client[c].get("preco", 0))
                     if self.ouro_avisado.get(iid) not in ("inteiro", comp):
                         self.ouro_avisado[iid] = comp
-                        falas.append((2, f"Dá pra comprar {itens_client[comp].get('nome')}, que vira {nome}"))
+                        falas.append((2, f"Dá pra comprar {self.apelido(comp, itens_client)}, que vira "
+                                         f"{self.apelido(iid, itens_client).split(' ', 1)[-1]}"))
                 if ouro < custo * 0.4:  # gastou: pode avisar de novo depois
                     self.ouro_avisado.pop(iid, None)
             break
-        da_pra = linha is not None and linha.endswith("já dá pra comprar!")
+        da_pra = linha is not None and ("já dá pra comprar!" in linha or "já dá pra fechar!" in linha)
         if eu.get("isDead"):
             # acabou de morrer: aproveita a loja (sem anunciar a morte)
             if not self.morto_ouro and not falas and ouro >= 900:
                 if da_pra:
-                    falas.append((2, f"Aproveita a base e compra {linha.split(': ', 1)[1].split(' — ')[0]}"))
+                    falas.append((2, f"Aproveita a base e fecha {self.apelido(alvo_iid, itens_client)}"))
                 else:
                     falas.append((2, f"Tem {ouro} de ouro pra gastar"))
             self.morto_ouro = True
@@ -405,7 +446,7 @@ class AoVivo:
             if not falas and (linha is None or da_pra) and limite and ouro >= limite and t > 240 \
                     and self._pode("ouro", 180):
                 if da_pra:
-                    falas.append((3, f"Ouro parado, se a wave deixar, volta e compra {linha.split(': ', 1)[1].split(' — ')[0]}"))
+                    falas.append((3, f"Ouro parado, se a wave deixar, volta e fecha {self.apelido(alvo_iid, itens_client)}"))
                 else:
                     falas.append((3, f"{ouro} de ouro parado, se a wave deixar, volta e fecha seu item de dano"
                                   if nucleo else f"{ouro} de ouro parado, se a wave deixar, volta e compra"))
