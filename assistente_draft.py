@@ -656,11 +656,45 @@ class Voz:
         self.neural = neural or ""
         self.vel_neural = vel_neural or "+0%"
         self.falhas_neural = 0
+        self.status = f"neural ({self.neural.split('-')[2].replace('Neural', '')})" if self.neural else "Windows"
+        self.log = os.path.join(PASTA, "voz_log.txt")
         self.cache = os.path.join(PASTA, "cache_voz")
         self.fila = queue.PriorityQueue()
         self._seq = 0
         self._trava = threading.Lock()
         threading.Thread(target=self._loop, daemon=True).start()
+
+    TROCAS = [(r"\bADCs?\b", "atirador"), (r"\bCS\b", "farm"), (r"\bKDA\b", "K D A"),
+              (r"(\d+)x\b", r"\1 vezes"), (r"\bAP\b", "dano mágico"), (r"\bAD\b", "dano físico"),
+              (r"\bCC\b", "controle"), (r"\bR\b", "ultimate"), (r"\ball-in\b", "ól-in"),
+              (r"\bwave\b", "uêiv"), (r"\bpoke\b", "pôuk"), (r"\bbuild\b", "bild"), (r"\blane\b", "lêin")]
+    # nomes do jeito que a gente fala no Brasil (o regras.json -> "pronuncia" pode completar ou corrigir)
+    NOMES = {"Draven": "Dréiven", "Lucian": "Lúcian", "Caitlyn": "Kêitlin", "Jinx": "Djinx", "Kai'Sa": "Kaísa",
+             "Kog'Maw": "Kóg Máu", "Ezreal": "Ézreal", "Jhin": "Djin", "Vayne": "Vêin", "Ashe": "Éch",
+             "Aphelios": "Afélios", "Sivir": "Sivír", "Senna": "Séna", "Smolder": "Smôlder", "Twitch": "Tuítch",
+             "Xayah": "Zaiá", "Zeri": "Zéri", "Ziggs": "Zigs", "Nilah": "Naila", "Miss Fortune": "Miss Fórtiun",
+             "Varus": "Várus", "Thresh": "Tréch", "Leona": "Leôna", "Nautilus": "Náutilus", "Blitzcrank": "Blítscrank",
+             "Malphite": "Malfáite", "Sejuani": "Sejuâni", "Lux": "Lâks", "Braum": "Bráum", "Xerath": "Zérath",
+             "Ornn": "Órn", "Aatrox": "Êitrox", "Pyke": "Páik", "Yuumi": "Iúmi", "Yasuo": "Iasuô", "Yone": "Iônê",
+             "Kha'Zix": "Kazíks", "Rengar": "Rêngar", "Lord Dominik": "Lórd Dóminik", "Thornmail": "Tórnmeil"}
+    extra = {}
+
+    @classmethod
+    def pronuncia(cls, texto):
+        """Ajusta termos do LoL pra voz em português não soletrar nem ler como palavra estranha."""
+        nomes = dict(cls.NOMES, **cls.extra)
+        for nome in sorted(nomes, key=len, reverse=True):
+            texto = re.sub(r"(?<![\w'])" + re.escape(nome) + r"(?![\w'])", nomes[nome], texto)
+        for a, b in cls.TROCAS:
+            texto = re.sub(a, b, texto)
+        return texto
+
+    def _registrar(self, msg):
+        try:
+            with open(self.log, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+        except Exception:
+            pass
 
     def falar(self, texto, prioridade=2, validade=None):
         if not texto:
@@ -681,9 +715,9 @@ class Voz:
                 continue
             if time.time() > prazo:
                 continue  # passou o momento, não adianta mais falar
-            if self.neural and self.falhas_neural < 3 and self._neural(texto):
+            if self.neural and self.falhas_neural < 3 and self._neural(self.pronuncia(texto)):
                 continue
-            self._windows(texto)
+            self._windows(self.pronuncia(texto))
 
     def _neural(self, texto):
         try:
@@ -691,8 +725,10 @@ class Voz:
             import ctypes
             import hashlib
             import edge_tts
-        except Exception:
+        except Exception as e:
             self.falhas_neural = 99  # edge-tts não instalado: usa a voz do Windows
+            self.status = "Windows (robótica): edge-tts não instalado, rode o iniciar.bat"
+            self._registrar(f"edge-tts não instalado ({e!r}); usando a voz do Windows")
             return False
         try:
             os.makedirs(self.cache, exist_ok=True)
@@ -710,10 +746,12 @@ class Voz:
             mci("play voz wait", None, 0, None)
             mci("close voz", None, 0, None)
             self.falhas_neural = 0
+            self.status = f"neural ({self.neural.split('-')[2].replace('Neural', '')})"
             return True
         except Exception as e:
             self.falhas_neural += 1
-            print("Voz neural falhou, usando a do Windows:", e)
+            self.status = "Windows (robótica): a voz neural falhou, veja voz_log.txt"
+            self._registrar(f"voz neural falhou ({e!r}); usando a voz do Windows")
             return False
 
     def _windows(self, texto):
@@ -1112,7 +1150,8 @@ def trabalhador(args, cfg, regras, saida, voz):
             else:
                 saida.put(("Fora da seleção de campeões", [("Tudo pronto", [
                     "Assim que a seleção começar, eu analiso e te falo o melhor pick.",
-                    "Quando a partida acabar, eu te passo o resumo do coach."])]))
+                    "Quando a partida acabar, eu te passo o resumo do coach.",
+                    f"Voz em uso: {voz.status}."])]))
                 falados.clear()
         except (urllib.error.URLError, ConnectionError, OSError):
             conectado = False
@@ -1134,6 +1173,8 @@ def main():
     cfg, regras = carregar_config()
     voz = Voz(cfg.get("voz", True), cfg.get("velocidade_voz", 1),
               cfg.get("voz_neural", "pt-BR-FranciscaNeural"), cfg.get("voz_neural_velocidade", "+5%"))
+    Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}
+    voz.falar("Assistente pronta, bora jogar", 2, validade=60)
     saida = queue.Queue()
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
 

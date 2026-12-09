@@ -43,6 +43,10 @@ Configurações > Hora e idioma > Fala > Adicionar vozes > Português (Brasil).
 Trocar a voz: no config.json, "voz_neural" aceita "pt-BR-FranciscaNeural" (padrão), "pt-BR-ThalitaMultilingualNeural"
 ou "pt-BR-AntonioNeural" (masculina). "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%", "-5%"...).
 Deixe "voz_neural" vazio ("") pra usar sempre a voz do Windows.
+A janelinha mostra "Voz em uso" quando está parada: se aparecer "Windows (robótica)", a voz neural não está
+funcionando (sem internet ou edge-tts não instalado). O motivo fica no arquivo voz_log.txt.
+Pronúncia: nomes de campeão e termos do jogo são falados do jeito brasileiro (Draven = "Dréiven", lane = "lêin",
+ADC = "atirador"). Se algum nome sair estranho, corrija no regras.json, em "pronuncia", escrevendo como se fala.
 
 DICAS NO COMEÇO DA PARTIDA (padrão)
 Nos primeiros 3 minutos ela fala as runas e feitiços da bot deles e lembra o ajuste de build do draft.

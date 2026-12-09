@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-08c",
+ "versao": "2026-12-08d",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1073,5 +1073,9 @@
   "anciao_respawn": 360,
   "barao_inicio": 1500,
   "barao_respawn": 360
+ },
+ "pronuncia": {
+  "_sobre": "Como a voz deve falar cada nome. Escreva do jeito que se fala, ex.: \"Draven\": \"Dréiven\". Vale mais que a lista interna.",
+  "Draven": "Dréiven"
  }
 }
