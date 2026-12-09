@@ -727,14 +727,29 @@ class Voz:
     extra = {}
 
     extra_multi = {}
+    # termos em inglês que a voz multilíngue lê errado no meio do português (ela leu "engage" como "angage").
+    # Escritos do jeito que a gente fala. Dá pra corrigir no regras.json -> "pronuncia_multilingue".
+    TERMOS_MULTI = {"engage": "enguêidji", "backline": "béklain", "frontline": "frântlain",
+                    "teamfight": "tímfait", "hipercarry": "ráiper quéri", "hypercarry": "ráiper quéri",
+                    "peel": "píl", "scaling": "squêilin", "burst": "bârst", "roam": "rôum", "gank": "guênk",
+                    "kite": "cáit", "trinket": "trínket", "flash": "fléch", "split": "split"}
+    # frases de teste (testar_pronuncia.bat): cada termo dentro de uma frase como as que a assistente fala
+    TESTE = ["Baniram engage, dá pra jogar agressivo", "A backline deles deve ser frágil",
+             "Ninguém de frontline ainda", "Seu time tem engage pra você seguir", "Cuidado com o all-in deles",
+             "Lucian ganha sua lane, jogue seguro no começo", "Empurra a wave e pressiona a torre",
+             "Suporte de poke, fique atrás dos minions", "Lembrete de build, compre penetração cedo",
+             "Seu suporte encantador protege hipercarry", "Bane o Draven", "Vai de Kai'Sa, combina muito com Nautilus",
+             "Jogo perfeito pra Michelle", "Kog'Maw e Miss Fortune", "Já dá pra comprar Saudações de Lord Dominik",
+             "Eles têm muito burst, guarde o flash", "Cuidado com gank, o jungle deles sumiu"]
 
     def pronuncia(self, texto):
         """Ajusta o texto pra voz. A multilíngue já fala inglês direito: só troca siglas.
         As outras recebem os nomes escritos do jeito que se fala (Draven -> Dréiven)."""
         multi = "Multilingual" in self.neural and self.falhas_neural < 3
-        nomes = dict(self.extra_multi) if multi else dict(self.NOMES, **self.extra)
+        nomes = dict(self.TERMOS_MULTI, **self.extra_multi) if multi else dict(self.NOMES, **self.extra)
         for nome in sorted(nomes, key=len, reverse=True):
-            texto = re.sub(r"(?<![\w'])" + re.escape(nome) + r"(?![\w'])", nomes[nome], texto)
+            texto = re.sub(r"(?<![\w'])" + re.escape(nome) + r"(?![\w'])", nomes[nome], texto,
+                           flags=re.IGNORECASE if nome.islower() else 0)
         for a, b in self.TROCAS + ([] if multi else self.TROCAS_PT):
             texto = re.sub(a, b, texto)
         return texto
@@ -1226,8 +1241,24 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--simular", action="store_true", help="seleção de mentira, pra testar")
     ap.add_argument("--sem-janela", action="store_true", help="só texto no terminal")
+    ap.add_argument("--testar-voz", action="store_true", help="fala os termos do jogo pra conferir a pronúncia")
     args = ap.parse_args()
     cfg, regras = carregar_config()
+    if args.testar_voz:
+        Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}
+        Voz.extra_multi = {k: v for k, v in (regras.get("pronuncia_multilingue") or {}).items() if not k.startswith("_")}
+        v = Voz(True, cfg.get("velocidade_voz", 1), cfg.get("voz_neural", "pt-BR-ThalitaMultilingualNeural"),
+                cfg.get("voz_neural_velocidade", "+5%"))
+        print("Teste de pronúncia. Anote o número das frases que soarem erradas.\n")
+        for n, frase in enumerate(Voz.TESTE, 1):
+            print(f"{n:2}. {frase}\n    (falado como: {v.pronuncia(frase)})")
+            v.falar(frase, 2, validade=600)
+            while not v.fila.empty():
+                time.sleep(0.2)
+            time.sleep(2.5)
+        print("\nPra corrigir: no regras.json, em \"pronuncia_multilingue\", escreva o termo e como ele deve soar,")
+        print('ex.: "engage": "enguêidji". Ou me mande os números que eu ajusto.')
+        return
     voz = Voz(cfg.get("voz", True), cfg.get("velocidade_voz", 1),
               cfg.get("voz_neural", "pt-BR-ThalitaMultilingualNeural"), cfg.get("voz_neural_velocidade", "+5%"))
     Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}

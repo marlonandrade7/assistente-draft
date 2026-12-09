@@ -47,7 +47,10 @@ Precisa de internet e do pacote edge-tts, que o "iniciar.bat" instala sozinho. F
 A janelinha mostra "Voz em uso" quando está parada; se aparecer "Windows (robótica)", o motivo fica no voz_log.txt.
 Trocar a voz: no config.json, "voz_neural" ("pt-BR-ThalitaMultilingualNeural" ou "pt-BR-AntonioNeural", masculina).
 "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%"...). Deixe "voz_neural" vazio ("") pra usar a do Windows.
-Se algum nome sair errado, corrija no regras.json: "pronuncia_multilingue" (voz padrão) ou "pronuncia" (outras).
+Termos de jogo que a voz lia errado (engage, backline, frontline, teamfight...) são falados do jeito brasileiro
+("enguêidji", "béklain"). Pra conferir tudo, rode "testar_pronuncia.bat": ele fala uma lista numerada de frases.
+Se algum nome sair errado, corrija no regras.json: "pronuncia_multilingue" (voz padrão) ou "pronuncia" (outras),
+ex.: "engage": "enguêidji" -- ou mande os números das frases erradas.
 
 DICAS NO COMEÇO DA PARTIDA (padrão)
 Nos primeiros 3 minutos ela fala as runas e feitiços da bot deles e lembra o ajuste de build do draft.
