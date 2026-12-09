@@ -51,6 +51,27 @@ CURA_INIMIGA = ["Céu Partido", "Sundered Sky", "Semblante Espiritual", "Spirit 
                 "Fio da Noite"]
 
 
+# o que comprar pra cada ameaça (nomes como no client em português e em inglês)
+ALVOS = {
+    "pen": {"AD": ["Saudações de Lord Dominik", "Lord Dominik's Regards"], "AP": ["Cajado do Vazio", "Void Staff"],
+            "cat": "penetracao"},
+    "cura": {"AD": ["Lembrete Mortal", "Mortal Reminder"], "AP": ["Morellonomicon"], "cat": "anticura"},
+    "defensivo": {"AD": ["Anjo Guardião", "Guardian Angel"], "AP": ["Ampulheta de Zhonya", "Zhonya's Hourglass"],
+                  "cat": "defensivo"},
+    "rm": {"AD": ["Presa de Malmortius", "Maw of Malmortius"], "AP": ["Véu da Banshee", "Banshee's Veil"],
+           "cat": "resist_magica"},
+}
+COND_ALVO = {"cura": "cura", "tanque": "pen", "mergulho": "defensivo", "ap": "rm", "ad": "defensivo"}
+CAT_NOMES = {
+    "penetracao": ["Lord Dominik", "Último Sussurro", "Last Whisper", "Cajado do Vazio", "Void Staff", "Rompe-céu",
+                   "Serylda", "Rancor"],
+    "anticura": ANTICURA,
+    "defensivo": ["Anjo Guardião", "Guardian Angel", "Arco-escudo", "Shieldbow", "Zhonya", "Cimitarra Mercurial",
+                  "Mercurial", "Malmortius", "Banshee", "Dança da Morte", "Death's Dance"],
+    "resist_magica": ["Malmortius", "Cimitarra Mercurial", "Mercurial", "Banshee", "Fim da Razão", "Wit's End"],
+}
+
+
 # tempos dos objetivos (em segundos de jogo). Ficam também no regras.json ("objetivos"),
 # pra dar pra corrigir num patch sem mexer no código.
 OBJETIVOS_PADRAO = {"dragao_inicio": 300, "dragao_respawn": 300, "anciao_respawn": 360,
@@ -93,6 +114,9 @@ class AoVivo:
         self.morto = False
         self.nivel = 0
         self.log = None
+        self.alvos_vivos = []
+        self.ouro_avisado = {}
+        self.morto_ouro = False
 
     def _registrar(self, t, texto):
         """Guarda o que o jogo mandou e o que a assistente falou em logs/partida_*.txt,
@@ -165,9 +189,15 @@ class AoVivo:
         secoes, falas = [], []
 
         # --- runas e feitiços da bot deles
-        adc = next((j for j in inimigos if j.get("position") == "BOTTOM"), None) or \
-            next((j for j in inimigos if self._champ(j)["chave"] in self.analise.match), None)
-        sup = next((j for j in inimigos if j.get("position") == "UTILITY"), None)
+        minha_pos = eu.get("position") or ""
+        if minha_pos in ("TOP", "MIDDLE", "JUNGLE"):
+            # caiu em outra rota: lê o seu oponente direto (o texto de 'adc' serve pra qualquer duelo)
+            adc = next((j for j in inimigos if j.get("position") == minha_pos), None)
+            sup = None
+        else:
+            adc = next((j for j in inimigos if j.get("position") == "BOTTOM"), None) or \
+                next((j for j in inimigos if self._champ(j)["chave"] in self.analise.match), None)
+            sup = next((j for j in inimigos if j.get("position") == "UTILITY"), None)
         linhas = []
         for j, papel in ((adc, "adc"), (sup, "sup")):
             if not j:
@@ -194,7 +224,11 @@ class AoVivo:
             secoes.append(("Runas e feitiços deles", linhas))
             if "runas" not in self.alertas:
                 self.alertas.add("runas")
-                falas.append(linhas[0].replace(": ", ". ", 1))
+                primeira = linhas[0].rstrip(".")
+                if ":" in primeira:
+                    quem, resto = primeira.split(":", 1)
+                    primeira = quem + ", " + resto.split(":")[-1].strip()
+                falas.append(primeira)
 
         # --- build ao vivo pelos itens deles
         def cats(item_id):
@@ -215,15 +249,18 @@ class AoVivo:
                 rm += "SpellBlock" in c
                 cura += bool({"LifeSteal", "SpellVamp"} & c) or any(_n(x) in _n(nome) for x in CURA_INIMIGA)
         build = []
+        self.alvos_vivos = []
         resist = rm if sou_ap else armadura
         if resist >= 3 and not tenho_pen:
             item = "Cajado do Vazio" if sou_ap else "Saudações de Lord Dominik ou Último Sussurro"
             build.append(("pen", f"Eles já fecharam {resist} itens de {'resistência mágica' if sou_ap else 'armadura'}: "
-                                 f"hora de penetração ({item}).", "Eles fecharam resistência, hora de penetração."))
+                                 f"hora de penetração ({item}).", "Eles fecharam resistência, hora de penetração"))
+            self.alvos_vivos.append("pen")
         if cura >= 2 and not tenho_anticura:
             item = "Morellonomicon/Orbe do Oblívio" if sou_ap else "Lembrete Mortal/Chamado do Carrasco"
             build.append(("cura", f"Eles estão com {cura} itens de cura/roubo de vida: compre anti-cura ({item}).",
-                          "Eles estão se curando muito, compre anti-cura."))
+                          "Eles estão se curando muito, compre anti-cura"))
+            self.alvos_vivos.append("cura")
         for j in inimigos:
             ci = self._champ(j)
             sc = j.get("scores") or {}
@@ -231,7 +268,9 @@ class AoVivo:
                 defensivo = "Ampulheta de Zhonya" if sou_ap else "Anjo Guardião ou Arco-escudo Imortal"
                 build.append((f"fed_{ci['chave']}", f"{ci['nome']} tá forte ({sc.get('kills', 0)}/{sc.get('deaths', 0)}): "
                                                     f"pense em {defensivo} no próximo back.",
-                              f"{ci['nome']} tá forte, pense em item defensivo."))
+                              f"{ci['nome']} tá forte, pense em item defensivo"))
+                if "defensivo" not in self.alvos_vivos:
+                    self.alvos_vivos.append("defensivo")
         if build:
             secoes.append(("Build ao vivo", [t for _, t, _ in build]))
             for chave, _, fala in build:
@@ -239,6 +278,92 @@ class AoVivo:
                     self.alertas.add(chave)
                     falas.append(fala)
         return {"secoes": secoes, "falas": falas}
+
+    # ------------------------------------------------------------------ ouro
+    def _achar_item(self, nomes, itens_client):
+        alvo = {_n(x) for x in nomes}
+        achados = [i for i, d in itens_client.items() if _n(d.get("nome", "")) in alvo and d.get("preco", 0) > 0]
+        return min(achados) if achados else None
+
+    def ouro(self, dados, meu_campeao=None, itens_client=None, conds=None, cfg=None):
+        """Avisos de ouro (funcionam com ou sem a narração ligada):
+        - 'Já dá pra comprar X': X é o item que a partida está pedindo (alertas ao vivo e do draft),
+          descontando os componentes que você já tem; se não dá o item inteiro, sugere o componente;
+        - morto na base com ouro: lembra de gastar;
+        - muito ouro parado: lembra de voltar.
+        Devolve (falas [(prioridade, texto)], linha pra janela ou None)."""
+        cfg = cfg or {}
+        itens_client = itens_client or {}
+        eu = self._quem_sou(dados, meu_campeao)
+        if not eu:
+            return [], None
+        ativo = dados.get("activePlayer") or {}
+        ouro = int(ativo.get("currentGold", 0) or 0)
+        t = (dados.get("gameData") or {}).get("gameTime", 0) or 0
+        tipo = "AP" if self._champ(eu).get("dano") == "AP" else "AD"
+        meus_ids = [it.get("itemID") for it in eu.get("items", [])]
+        meus_nomes = [_n((itens_client.get(i) or {}).get("nome", "")) for i in meus_ids]
+
+        def tenho(cat):
+            return any(_n(x) in n for n in meus_nomes for x in CAT_NOMES.get(cat, []))
+
+        # o que a partida pede, na ordem: alertas ao vivo, depois o draft
+        pedidos = list(self.alvos_vivos)
+        for cond in ("cura", "tanque", "mergulho", "ap", "ad"):
+            if cond in (conds or {}) and COND_ALVO[cond] not in pedidos:
+                pedidos.append(COND_ALVO[cond])
+        falas, linha = [], None
+        for chave in pedidos:
+            alvo = ALVOS[chave]
+            if tenho(alvo["cat"]):
+                continue
+            iid = self._achar_item(alvo[tipo], itens_client)
+            if not iid:
+                continue
+            d = itens_client[iid]
+            comps = [c for c in (d.get("de") or []) if c in meus_ids]
+            custo = d.get("preco", 0) - sum((itens_client.get(c) or {}).get("preco", 0) for c in comps)
+            nome = d.get("nome")
+            if ouro >= custo:
+                linha = f"Próxima compra: {nome} — já dá pra comprar!"
+                if self.ouro_avisado.get(iid) != "inteiro":
+                    self.ouro_avisado[iid] = "inteiro"
+                    self.cooldown["ouro"] = time.time()  # não repete com 'ouro parado' logo em seguida
+                    falas.append((2, f"Já dá pra comprar {nome}"))
+            else:
+                linha = f"Próxima compra: {nome} — faltam {custo - ouro} de ouro."
+                # componente mais caro que ainda não tem e que cabe no bolso
+                faltam = [c for c in (d.get("de") or []) if c not in meus_ids and c in itens_client]
+                cabem = [c for c in faltam if 900 <= itens_client[c].get("preco", 0) <= ouro]
+                if cabem:
+                    comp = max(cabem, key=lambda c: itens_client[c].get("preco", 0))
+                    if self.ouro_avisado.get(iid) not in ("inteiro", comp):
+                        self.ouro_avisado[iid] = comp
+                        falas.append((2, f"Dá pra comprar {itens_client[comp].get('nome')}, que vira {nome}"))
+                if ouro < custo * 0.4:  # gastou: pode avisar de novo depois
+                    self.ouro_avisado.pop(iid, None)
+            break
+        da_pra = linha is not None and linha.endswith("já dá pra comprar!")
+        if eu.get("isDead"):
+            # acabou de morrer: aproveita a loja (sem anunciar a morte)
+            if not self.morto_ouro and not falas and ouro >= 900:
+                if da_pra:
+                    falas.append((2, f"Aproveita a base e compra {linha.split(': ', 1)[1].split(' — ')[0]}"))
+                else:
+                    falas.append((2, f"Tem {ouro} de ouro pra gastar"))
+            self.morto_ouro = True
+        else:
+            self.morto_ouro = False
+            limite = cfg.get("aviso_ouro", 1600)
+            if not falas and (linha is None or da_pra) and limite and ouro >= limite and t > 240 \
+                    and self._pode("ouro", 180):
+                if da_pra:
+                    falas.append((3, f"Ouro parado, se a wave deixar, volta e compra {linha.split(': ', 1)[1].split(' — ')[0]}"))
+                else:
+                    falas.append((3, f"{ouro} de ouro parado, se a wave deixar, volta e compra"))
+        for p, f in falas:
+            self._registrar(t, f"falou: {f} (ouro {ouro})")
+        return falas, linha
 
     # ------------------------------------------------------------------ narração
     def acompanhar(self, dados, meu_campeao=None):
@@ -361,22 +486,13 @@ class AoVivo:
 
         # --- você
         if eu.get("isDead"):
-            if not self.morto:
-                self.morto = True
-                # não anuncia a morte (você já sabe), só lembra do ouro pra aproveitar a loja
-                ouro = int(ativo.get("currentGold", 0) or 0)
-                if ouro >= 900:
-                    falas.append((2, f"Tem {ouro} de ouro pra gastar na loja."))
+            self.morto = True  # não anuncia a morte; o ouro pra gastar é avisado em ouro()
         else:
             self.morto = False
             stats = ativo.get("championStats") or {}
             vida, vmax = stats.get("currentHealth", 0) or 0, stats.get("maxHealth", 0) or 0
             if cfg.get("aviso_vida_baixa", True) and vmax and vida / vmax < 0.25 and self._pode("vida", 45):
                 falas.append((1, "Vida baixa, recua!"))
-            ouro = int(ativo.get("currentGold", 0) or 0)
-            limite = cfg.get("aviso_ouro", 1600)
-            if limite and ouro >= limite and t > 240 and self._pode("ouro", 180):
-                falas.append((3, f"Você tá com {ouro} de ouro. Se a wave deixar, volta pra base e compra."))
 
         nivel = int(ativo.get("level") or eu.get("level") or 0)
         if nivel > self.nivel:

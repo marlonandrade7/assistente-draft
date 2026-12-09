@@ -166,6 +166,10 @@ class Coach:
 
     def _oponente(self, jg, eu):
         inimigos = [p for p in jg["jogadores"] if p["time"] != eu["time"]]
+        if eu["lane"] in ("TOP", "MIDDLE", "JUNGLE"):  # outra rota: oponente direto
+            return next((p for p in inimigos if p["lane"] == eu["lane"]), None)
+        if eu["funcao"] == "DUO_SUPPORT":
+            return next((p for p in inimigos if p["funcao"] == "DUO_SUPPORT"), None)
         for p in inimigos:
             if p["lane"] == "BOTTOM" and p["funcao"] in ("DUO_CARRY", "CARRY"):
                 return p
@@ -203,19 +207,27 @@ class Coach:
         opo = self._oponente(jg, eu)
         R = self.ref
         bom, ruim = [], []  # (peso, texto)
+        # rota jogada: as referências são de ADC; em outra rota algumas não fazem sentido
+        rota = ("suporte" if eu["funcao"] == "DUO_SUPPORT" else
+                {"TOP": "topo", "MIDDLE": "meio", "JUNGLE": "selva"}.get(eu["lane"], "atirador"))
+        de_adc = rota == "atirador"
+        conta_farm = rota in ("atirador", "topo", "meio")
+        conta_dano = rota != "suporte"
 
         # farm
-        if cs_min >= R["cs_min"]["otimo"]:
+        if not conta_farm:
+            pass
+        elif cs_min >= R["cs_min"]["otimo"]:
             bom.append((3, f"Farm excelente: {cs_min:.1f} CS/min."))
         elif cs_min >= R["cs_min"]["bom"]:
             bom.append((2, f"Farm bom: {cs_min:.1f} CS/min."))
         elif cs_min < R["cs_min"]["baixo"]:
-            ruim.append((3, f"Farm baixo: {cs_min:.1f} CS/min (meta de ADC é 7+). No meio do jogo, "
+            ruim.append((3, f"Farm baixo: {cs_min:.1f} CS/min (meta é 7+). No meio do jogo, "
                             "pegue as waves do lado antes de ir pra luta e volte pra base depois de farmar."))
         # linha do tempo: CS@10, diferença pro oponente, mortes cedo
         cs10 = dif_cs10 = dif_ouro15 = None
         f10, f15 = self._frame(timeline, 10), self._frame(timeline, 15)
-        if f10:
+        if f10 and conta_farm:
             me10 = f10.get(str(eu["pid"]), {})
             cs10 = me10.get("minionsKilled", 0) + me10.get("jungleMinionsKilled", 0)
             if opo:
@@ -264,10 +276,12 @@ class Coach:
             bom.append((2, f"Participou de {kp:.0%} dos abates do time."))
         elif kp < R["kp"]["baixo"] and minutos >= 20:
             ruim.append((2, f"Participação baixa nos abates ({kp:.0%}). Acompanhe o time nos objetivos (dragão, Arauto, Barão)."))
-        if parte_dano >= R["dano_time"]["otimo"]:
+        if not conta_dano:
+            pass
+        elif parte_dano >= R["dano_time"]["otimo"]:
             bom.append((3, f"Carregou no dano: {parte_dano:.0%} do dano do time em campeões."))
         elif parte_dano < R["dano_time"]["baixo"]:
-            ruim.append((3, f"Dano baixo pra ADC ({parte_dano:.0%} do time). Procure bater no alvo mais perto, com segurança, nas lutas."))
+            ruim.append((3, f"Dano baixo ({parte_dano:.0%} do time). Procure bater no alvo mais perto, com segurança, nas lutas."))
         # visão
         if visao_min >= R["visao_min"]["bom"]:
             bom.append((1, f"Boa visão ({eu['visao']} de placar de visão)."))
@@ -298,14 +312,16 @@ class Coach:
             leitura_dano.append(f"Nas lutas o dano saiu baixo ({dano_luta:,.0f} por abate/assistência, média do time "
                                 f"{med_dano_luta:,.0f}). Fique no alcance máximo batendo no alvo mais perto, sem parar "
                                 "de atacar pra fugir cedo demais.")
-        if dano_ouro < med_dano_ouro * 0.8:
+        if not conta_dano:
+            leitura_dano = []
+        elif dano_ouro < med_dano_ouro * 0.8:
             leitura_dano.append(f"Seu ouro virou pouco dano ({dano_ouro:.2f} de dano por ouro, time {med_dano_ouro:.2f}). "
                                 "Itens fechados mais cedo e menos tempo farmando sozinho durante as lutas ajudam.")
         elif dano_ouro >= med_dano_ouro * 1.15:
             bom.append((2, f"Aproveitou bem o ouro: {dano_ouro:.2f} de dano por ouro (time {med_dano_ouro:.2f})."))
         if pos_dano == 1 and parte_dano >= R["dano_time"]["baixo"]:
             bom.append((2, f"Maior dano do time ({eu['dano']:,})."))
-        elif pos_dano >= 4:
+        elif pos_dano >= 4 and de_adc:
             ruim.append((2, f"Só o {pos_dano}º maior dano do time. ADC precisa estar entre os 2 primeiros."))
 
         # itens x dicas do draft
@@ -365,7 +381,8 @@ class Coach:
         fila = FILAS.get(jg.get("fila"))
         titulo = (f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}), "
                   f"{int(minutos)} min{' — ' + fila if fila else ''} — nota {nota}")
-        secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else []))]
+        secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else [])
+                   + ([f"Você jogou de {rota}: farm e dano foram avaliados de acordo com a rota."] if not de_adc else []))]
         if bom:
             secoes.append(("✅ Continue fazendo", [t for _, t in bom[:6]]))
         if ruim:
@@ -395,14 +412,16 @@ class Coach:
 
         def curta(t):
             return re.sub(r"\s*\([^)]*\)", "", t.split(":")[0].split(".")[0]).replace("2+", "dois ou mais").strip()
-        fala = (f"{res} de {self.analise.falar_nome(info['chave'])}, nota {nota}. "
-                f"Você fez {parte_dano:.0%} do dano do time e participou de {kp:.0%} dos abates.")
-        if bom:
-            fala += " Continue: " + "; ".join(curta(t) for _, t in bom[:2]) + "."
-        if ruim:
-            fala += " Pra melhorar: " + "; ".join(curta(t) for _, t in ruim[:3]) + "."
-        if leitura_dano:
-            fala += " " + leitura_dano[0].split(".")[0].split(" (")[0] + "."
+        def min1(t):
+            t = curta(t)
+            return t[0].lower() + t[1:] if t else t
+        fala = f"{res} de {self.analise.falar_nome(info['chave'])}, nota {nota}."
+        b = [min1(t) for _, t in bom[:2]]
+        r = [min1(t) for _, t in ruim if not t.startswith("O assistente")][:2]
+        if b:
+            fala += " Mandou bem: " + " e ".join(b) + "."
+        if r:
+            fala += " Pra melhorar: " + " e ".join(r) + "."
         secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
         return {"titulo": numeros_br(titulo), "secoes": secoes, "fala": fala, "registro": reg}
 

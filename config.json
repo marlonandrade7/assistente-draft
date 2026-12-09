@@ -49,5 +49,6 @@
  "aviso_ouro": 1600,
  "dicas_inicio_segundos": 180,
  "alertas_itens_meio_jogo": false,
- "coach_fala_completa": true
+ "coach_fala_completa": false,
+ "avisos_ouro": true
 }

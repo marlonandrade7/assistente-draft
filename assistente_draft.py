@@ -172,12 +172,15 @@ class ClientLoL:
         if not getattr(self, "_itens", None):
             lista = self.get("/lol-game-data/assets/v1/items.json") or []
             self._itens = {i["id"]: {"nome": i.get("name", ""), "categorias": i.get("categories") or [],
-                                     "preco": i.get("priceTotal", 0)} for i in lista}
+                                     "preco": i.get("priceTotal", 0), "de": i.get("from") or []} for i in lista}
         return self._itens
 
     def fila(self):
         s = self.get("/lol-gameflow/v1/session") or {}
         return ((s.get("gameData") or {}).get("queue") or {}).get("description", "")
+
+
+ROTAS = {"top": "topo", "jungle": "selva", "middle": "meio", "bottom": "atirador", "utility": "suporte"}
 
 
 # ---------------------------------------------------------------- análise
@@ -209,14 +212,21 @@ class Analise:
             v, d = self.recorde.get(h.get("campeao"), (0, 0))
             self.recorde[h.get("campeao")] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
 
+    def _nome_base(self, chave):
+        if chave in self.perfis:
+            return self.perfis[chave]["nome"]
+        try:  # campeão fora do pool de ADC: pega o nome do client
+            return next(c.get("name") for c in self.fonte.campeoes().values() if norm(c.get("name", "")) == chave)
+        except Exception:
+            return chave
+
     def nome(self, chave):
-        p = self.perfis.get(chave)
-        base = p["nome"] if p else chave
+        base = self._nome_base(chave)
         ap = self.apelidos.get(chave)
         return f"{base} ({ap})" if ap else base
 
     def falar_nome(self, chave):
-        return self.apelidos.get(chave) or (self.perfis[chave]["nome"] if chave in self.perfis else chave)
+        return self.apelidos.get(chave) or self._nome_base(chave)
 
     # --- informação de um campeão
     def info(self, cid):
@@ -477,6 +487,9 @@ class Analise:
         elif e["minha_acao"] == "pick":
             fase = "SUA VEZ DE ESCOLHER"
         out["fase"] = fase
+        pos = (e["eu"] or {}).get("posicao") or ""
+        if pos and pos != "bottom":
+            return self.analisar_outra_rota(e, pos, ali, ini, ali_inf, ini_inf, txt_bans, fala_bans, out)
 
         # ban
         if e["fase"] in ("PLANNING", "BAN_PICK") and (e["fase_acao"] in (None, "ban") and not ini_inf):
@@ -486,11 +499,11 @@ class Analise:
                 out["secoes"].append(("Sugestão de ban", [
                     f"{self.match_nome(k)}: countera {v} dos seus favoritos" for k, v in sug]))
                 if e["minha_acao"] == "ban":
-                    out["falas"].append(("ban", f"Sugestão de ban: {nomes[0]}."))
+                    out["falas"].append(("ban", f"Bane o {nomes[0]}"))
 
         if txt_bans:
             out["secoes"].append(("Leitura dos bans deles", txt_bans))
-            out["falas"].append(("lbans", " ".join(fala_bans[:2])))
+            out["falas"].append(("lbans", fala_bans[0]))
 
         meu_id = e["eu"]["id"] if e["eu"] else 0
         minha = self.info(meu_id) if meu_id else None
@@ -517,11 +530,11 @@ class Analise:
                 out["sugerido"] = top
                 segundo = ranking[1][0] if len(ranking) > 1 else -99
                 if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
-                    frase = f"Esse jogo é bom de {self.falar_nome(top)}."
+                    frase = f"Vai de {self.falar_nome(top)}"
                     if top_pts - segundo >= 3:
-                        frase = f"Esse jogo é perfeito pra {self.falar_nome(top)}."
+                        frase = f"Jogo perfeito pra {self.falar_nome(top)}"
                     if pros:
-                        frase += " " + pros[0][0].upper() + pros[0][1:] + "."
+                        frase += ", " + pros[0]
                     out["falas"].append(("pick", frase, top))
             if minha and e["eu"]["intencao"] and minha["chave"] in self.perfis:
                 for pts, chave, pros, contras in ranking:
@@ -553,10 +566,10 @@ class Analise:
             for adv in adcs_ini:
                 if adv["chave"] in m.get("perde", ()):
                     linhas.append(f"{adv['nome']} te countera na lane: não troque no nível 1–3, farme perto da torre e jogue pro seu pico.")
-                    falas_b.append(f"Cuidado, {adv['nome']} ganha sua lane. Jogue seguro no começo.")
+                    falas_b.append(f"{adv['nome']} ganha sua lane, jogue seguro no começo")
                 elif adv["chave"] in m.get("ganha", ()):
                     linhas.append(f"Você ganha a lane do {adv['nome']}: pressione, negue farm e chame o jungle.")
-                    falas_b.append(f"Você ganha a lane do {adv['nome']}, pressione.")
+                    falas_b.append(f"você ganha a lane do {adv['nome']}, pressione")
             p = self.perfis.get(minha["chave"])
             if p:
                 linhas.append("Dica: " + p["dica"])
@@ -565,9 +578,59 @@ class Analise:
                 out["secoes"].append((f"Sua lane de {self.nome(minha['chave'])}", linhas))
             if tb:
                 out["secoes"].append(("Ajuste de build", tb))
-            falas_b += fb[:2]
+            falas_b += [f.rstrip(".") for f in fb[:2]]
             if falas_b:
-                out["falas"].append(("build", " ".join(falas_b)))
+                frase = ", ".join(falas_b)
+                out["falas"].append(("build", frase[0].upper() + frase[1:]))
+        return out
+
+    def analisar_outra_rota(self, e, pos, ali, ini, ali_inf, ini_inf, txt_bans, fala_bans, out):
+        """Você caiu fora da bot: avisa e troca as sugestões de ADC pelo que o time precisa."""
+        rota = ROTAS.get(pos, pos)
+        out["fase"] = f"Você caiu de {rota.upper()}" + (f" — {out['fase']}" if out["fase"].startswith("SUA VEZ") else "")
+        out["falas"].append(("rota", f"Atenção, você caiu de {rota}", pos))
+        linhas = [f"Você não está de ADC nessa partida: as sugestões de pick de atirador ficam desligadas."]
+        if pos == "utility":
+            adc = next((i for i in ali_inf if i["chave"] in self.perfis), None)
+            if adc:
+                linhas.append(f"Seu ADC é {adc['nome']}: suportes que combinam: {self.perfis[adc['chave']]['suportes']}.")
+        n = len(ali_inf)
+        if ali["AP"] >= 3:
+            linhas.append("Seu time já tem muito AP: pegue um campeão de dano físico.")
+        elif ali["AD"] >= 3:
+            linhas.append("Seu time tá muito AD: pegue um campeão de dano mágico.")
+        if n >= 2 and ali["tanque"] == 0 and pos in ("top", "jungle", "utility"):
+            linhas.append("Ninguém de frontline ainda: um tanque ajuda muito.")
+        if n >= 2 and ali["engage"] == 0:
+            linhas.append("Falta iniciação no time: um campeão de engage encaixa.")
+        if ini["mergulho"] >= 2:
+            linhas.append("Eles têm muito assassino: proteja o seu ADC.")
+        out["secoes"].append((f"Você caiu de {rota}", linhas))
+        if txt_bans:
+            out["secoes"].append(("Leitura dos bans deles", txt_bans))
+            out["falas"].append(("lbans", fala_bans[0]))
+        if ini_inf:
+            comp = []
+            if ini["tanque"] >= 2:
+                comp.append(f"Muito tanque ({', '.join(ini['nomes']['tanque'])}).")
+            if ini["poke"] >= 2:
+                comp.append(f"Comp de poke ({', '.join(ini['nomes']['poke'])}).")
+            if ini["AP"] >= 3:
+                comp.append("Time deles é bem AP.")
+            elif ini["AD"] >= 4:
+                comp.append("Time deles é quase todo AD.")
+            if comp:
+                out["secoes"].append(("Composição deles", comp))
+        meu_id = e["eu"]["id"] if e["eu"] else 0
+        if meu_id:
+            minha = self.info(meu_id)
+            out["campeao"] = minha["chave"]
+            if e["travado"] or e["fase"] == "FINALIZATION":
+                tb, fb = self.dicas_build(minha, ini)
+                if tb:
+                    out["secoes"].append(("Ajuste de build", tb))
+                if fb:
+                    out["falas"].append(("build", ", ".join(f.rstrip(".") for f in fb[:2])))
         return out
 
     def match_nome(self, chave):
@@ -680,6 +743,8 @@ class Simulador:
         25: ("Malphite", ["tank"], "kMixed", 3), 26: ("Ahri", ["mage", "assassin"], "kMagic", 2),
     }
 
+    ouro_sim = 1500
+
     def __init__(self):
         self.t0 = time.time()
 
@@ -713,16 +778,19 @@ class Simulador:
 
     ITENS = {1001: ("Botas", [], 300), 3031: ("Gume do Infinito", ["CriticalStrike"], 3400),
              3094: ("Canhão Fumegante", ["CriticalStrike"], 2800), 3046: ("Dançarina Fantasma", ["CriticalStrike"], 2800),
-             3036: ("Saudações de Lord Dominik", ["ArmorPenetration"], 3000),
-             3033: ("Lembrete Mortal", ["ArmorPenetration"], 3000), 3075: ("Armadura de Espinhos", ["Armor"], 2450),
+             3035: ("Último Sussurro", ["ArmorPenetration"], 1450),
+             3036: ("Saudações de Lord Dominik", ["ArmorPenetration"], 3000, [3035, 1038]),
+             1038: ("Espada Longa B.F.", [], 1300), 3123: ("Chamado do Carrasco", [], 800),
+             3033: ("Lembrete Mortal", ["ArmorPenetration"], 3000, [3123, 3035]), 3075: ("Armadura de Espinhos", ["Armor"], 2450),
              3143: ("Presságio de Randuin", ["Armor", "Health"], 2700), 3068: ("Égide Solar", ["Armor", "Health"], 2700),
              6610: ("Céu Partido", ["Health"], 3100), 3072: ("Sedenta por Sangue", ["LifeSteal"], 3400)}
 
     def itens(self):
-        return {i: n for i, (n, c, p) in self.ITENS.items()}
+        return {i: v[0] for i, v in self.ITENS.items()}
 
     def itens_detalhados(self):
-        return {i: {"nome": n, "categorias": c, "preco": p} for i, (n, c, p) in self.ITENS.items()}
+        return {i: {"nome": v[0], "categorias": v[1], "preco": v[2], "de": v[3] if len(v) > 3 else []}
+                for i, v in self.ITENS.items()}
 
     def fila(self):
         return "Ranqueada Solo/Duo (simulação)"
@@ -736,7 +804,8 @@ class Simulador:
                     "summonerSpells": {"summonerSpellOne": {"rawDisplayName": f"Generated_{f1}_DisplayName"},
                                        "summonerSpellTwo": {"rawDisplayName": f"Generated_{f2}_DisplayName"}},
                     "items": [{"itemID": i} for i in itens], "scores": {"kills": k, "deaths": d}}
-        return {"activePlayer": {"riotId": "eu#br1"}, "allPlayers": [
+        return {"activePlayer": {"riotId": "eu#br1", "currentGold": Simulador.ouro_sim},
+                "gameData": {"gameTime": 60}, "allPlayers": [
             j("Jinx", "ORDER", "BOTTOM", 8008, "Ritmo Fatal", "SummonerFlash", "SummonerHeal", [3031, 3094]),
             j("Lulu", "ORDER", "UTILITY", 8214, "Invocar Aery", "SummonerFlash", "SummonerExhaust", []),
             j("Lucian", "CHAOS", "BOTTOM", 8005, "Pressione o Ataque", "SummonerFlash", "SummonerHeal", [3072]),
@@ -939,6 +1008,8 @@ def trabalhador(args, cfg, regras, saida, voz):
         aovivo.ler = Simulador.ao_vivo_falso
     ultimo_vivo, vivo_secoes, fila_nome = 0, [], ""
     voz_em_jogo = cfg.get("voz_em_jogo", True)
+    avisos_ouro = cfg.get("avisos_ouro", True)   # "já dá pra comprar X" (independe da narração)
+    ouro_secoes = []
     while True:
         try:
             if not conectado:
@@ -968,7 +1039,7 @@ def trabalhador(args, cfg, regras, saida, voz):
             elif fase in ("InProgress", "Reconnect", "GameStart"):
                 if not pendente:
                     pendente = fonte.id_partida() or "?"
-                    espera_desde, vivo_secoes, obj_secoes = None, [], []
+                    espera_desde, vivo_secoes, obj_secoes, ouro_secoes = None, [], [], []
                     aovivo.nova_partida()
                     ultimo_vivo, inicio_falado = 0, False
                     if voz_em_jogo and narrar:
@@ -998,13 +1069,24 @@ def trabalhador(args, cfg, regras, saida, voz):
                         if voz_em_jogo and (t_jogo <= dicas_tempo or itens_meio):
                             for f in r["falas"]:
                                 voz.falar(f, 2)
+                    if avisos_ouro:
+                        try:
+                            itens_c = fonte.itens_detalhados()
+                        except Exception:
+                            itens_c = {}
+                        f_ouro, linha_ouro = aovivo.ouro(dados, draft.get("campeao"), itens_c,
+                                                         draft.get("conds"), cfg)
+                        ouro_secoes = [("Ouro", [linha_ouro])] if linha_ouro else []
+                        if voz_em_jogo:
+                            for prio, frase in f_ouro:
+                                voz.falar(frase, prio)
                     if not inicio_falado:  # começo do jogo: lembra o ajuste de build do draft, uma vez
                         inicio_falado = True
                         if voz_em_jogo and draft.get("fala_build"):
-                            voz.falar("Lembrete de build: " + draft["fala_build"], 2)
+                            voz.falar("Lembrete: " + draft["fala_build"], 2)
                 manter = [x for x in ultimo_draft if x[0] == "Ajuste de build" or x[0].startswith("Sua lane")]
                 titulo = "Partida em andamento" + (f" — {fila_nome}" if fila_nome else "") + " — boa sorte!"
-                saida.put((titulo, obj_secoes + vivo_secoes + manter))
+                saida.put((titulo, ouro_secoes + obj_secoes + vivo_secoes + manter))
                 time.sleep(0.5)
             elif pendente:
                 espera_desde = espera_desde or time.time()
@@ -1018,7 +1100,7 @@ def trabalhador(args, cfg, regras, saida, voz):
                     if relatorio.get("registro"):
                         coach.salvar_relatorio(relatorio)
                         analise.atualizar_recorde()
-                    if cfg.get("coach_fala_completa", True) and relatorio.get("secoes"):
+                    if cfg.get("coach_fala_completa", False) and relatorio.get("secoes"):
                         # lê o relatório inteiro, seção por seção (pode levar uns minutos)
                         for titulo_s, linhas in relatorio["secoes"]:
                             texto = cm.para_fala(titulo_s + ". " + " ".join(linhas))

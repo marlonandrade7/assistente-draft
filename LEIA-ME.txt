@@ -3,7 +3,10 @@ ASSISTENTE DE DRAFT - ADC (bot lane)
 
 O QUE ELE FAZ
 - Na tela de seleção de campeões, lê os picks e bans (só campeões, nunca nomes de jogadores).
-- Sugere o melhor ADC pro jogo (top 3 com o motivo) e fala em voz: "Esse jogo é perfeito pra Michelle".
+- Sugere o melhor ADC pro jogo (top 3 com o motivo) e fala em voz: "Jogo perfeito pra Michelle, seu time tá muito AD".
+- Se você cair em outra rota (autofill), avisa na hora ("Atenção, você caiu de suporte"), desliga as sugestões
+  de ADC e mostra o que o time precisa (dano físico/mágico, frontline, engage; de suporte, quais combinam
+  com o seu ADC). Em jogo, lê as runas do seu oponente direto, e o coach avalia de acordo com a rota.
 - Lê os bans do time inimigo e deduz o plano deles (ex.: baniram Soraka -> espere poke).
 - Sugere ban na sua vez de banir.
 - Depois que você trava: dica de lane (se o ADC deles te countera) e ajuste de build (anti-cura, penetração, Anjo Guardião...).
@@ -11,9 +14,14 @@ O QUE ELE FAZ
   e dá dicas de lane ("Lucian de Pressione o Ataque: não aceite troca longa"), e a cada 15 s olha os itens
   deles pra ajustar sua build ao vivo (eles fecharam armadura -> penetração; muita cura -> anti-cura;
   assassino forte -> item defensivo). Fala cada alerta uma vez só ("voz_em_jogo" no config liga/desliga).
+- AVISOS DE OURO (funcionam mesmo com a narração desligada; "avisos_ouro": false desliga):
+  "Já dá pra comprar Lord Dominik" quando o ouro fecha o item que a partida está pedindo (pelos alertas de
+  build e pelo draft, descontando os componentes que você já tem); "Dá pra comprar Último Sussurro, que vira
+  Lord Dominik" quando só dá o componente; quando você morre com ouro, lembra de gastar; e avisa ouro parado
+  ("aviso_ouro", padrão 1600). Na janelinha aparece "Próxima compra: X — faltam N de ouro".
 - COACH no fim da partida: nota, o que continuar fazendo, o que melhorar, uma leitura do seu dano (se faltou
-  estar nas lutas ou bater nelas) e todos os números da partida; a voz lê o relatório inteiro
-  ("coach_fala_completa": false no config pra ela falar só o resumo). Analisa farm, CS aos 10 min, mortes
+  estar nas lutas ou bater nelas) e todos os números da partida na janela e no .txt. A voz fala só um resumo
+  curto ("coach_fala_completa": true no config pra ela ler o relatório inteiro). Analisa farm, CS aos 10 min, mortes
   antes dos 15 e se foram por gank, ouro contra o ADC deles, dano, participação, visão e se a build respondeu
   às ameaças do time inimigo). Fala o resumo em voz e salva um .txt na pasta "relatorios".
 - Aprende com você: guarda seus números em historico_partidas.json, mostra sua evolução e, com 5+ partidas

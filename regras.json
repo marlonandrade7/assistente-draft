@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-08b",
+ "versao": "2026-12-08c",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -974,43 +974,43 @@
   {
    "grupo": "encantador",
    "texto": "Baniram encantador/curador ({champs}): normalmente quem tem poke ou all-in não quer sustain do outro lado. Espere POKE ou briga curta: fique atrás da wave e pense em ADC de alcance.",
-   "fala": "Baniram {champs}. Espere poke do lado deles.",
+   "fala": "Baniram {champs}, devem vir de poke",
    "plano": "poke"
   },
   {
    "grupo": "engage",
    "texto": "Baniram engage ({champs}): eles devem ter backline imóvel ou comp de scaling/poke. Se nosso time tiver engage, all-in (Tristana, Samira) fica ótimo.",
-   "fala": "Baniram engage. Eles têm medo de briga, vale jogar agressivo.",
+   "fala": "Baniram engage, dá pra jogar agressivo",
    "plano": "fragil"
   },
   {
    "grupo": "mergulho",
    "texto": "Baniram assassino/mergulho ({champs}): backline deles é frágil, provavelmente ADC ou mago imóvel. Nossos assassinos vão ter alvo.",
-   "fala": "Baniram assassinos. A backline deles deve ser frágil.",
+   "fala": "Baniram assassino, a backline deles deve ser frágil",
    "plano": "fragil"
   },
   {
    "grupo": "tanque",
    "texto": "Baniram tanque ({champs}): devem jogar de burst ou poke. ADC de alcance aproveita.",
-   "fala": "Baniram tanque. Devem ir de burst ou poke.",
+   "fala": "Baniram tanque, devem vir de burst ou poke",
    "plano": "poke"
   },
   {
    "grupo": "poke",
    "texto": "Baniram poke ({champs}): comp deles deve ser de curta distância/engage. Poke e kite (Ziggs, Caitlyn, Ezreal, Varus) ficam bons.",
-   "fala": "Baniram poke. Eles devem querer briga de perto, poke encaixa.",
+   "fala": "Baniram poke, devem querer briga de perto",
    "plano": "engage"
   },
   {
    "grupo": "adc_lane_forte",
    "texto": "Baniram ADC de lane forte ({champs}): o ADC deles provavelmente é de scaling. Pressione cedo.",
-   "fala": "Baniram ADC agressivo. O ADC deles deve escalar, pressione cedo.",
+   "fala": "Baniram ADC agressivo, pressione cedo",
    "plano": "escala"
   },
   {
    "grupo": "adc_escala",
    "texto": "Baniram hipercarry ({champs}): querem acabar cedo. Segure a lane, warde contra gank, e o seu scaling vale ouro.",
-   "fala": "Baniram hipercarry. Eles querem jogo curto, segure a lane.",
+   "fala": "Baniram hipercarry, eles querem jogo curto",
    "plano": "cedo"
   }
  ],
@@ -1020,7 +1020,7 @@
    "min": 2,
    "AD": "Anti-cura cedo: Lembrete Mortal (Mortal Reminder) ou Chamado do Carrasco no 1º back.",
    "AP": "Anti-cura cedo: Morellonomicon (ou Orbe do Oblívio no 1º back).",
-   "fala": "Eles têm muita cura, anti-cura cedo."
+   "fala": "compre anti-cura cedo"
   },
   {
    "cond": "cura",
@@ -1034,35 +1034,35 @@
    "min": 2,
    "AD": "Muito tanque: Saudações de Lord Dominik cedo; on-hit vai de Lâmina do Rei Destruído.",
    "AP": "Muito tanque: Cajado do Vazio e Tormento de Liandry.",
-   "fala": "Muito tanque, compre penetração cedo."
+   "fala": "compre penetração cedo"
   },
   {
    "cond": "mergulho",
    "min": 2,
    "AD": "Muito assassino/mergulho: Anjo Guardião ou Arco-escudo Imortal no 2º/3º item, e Barreira no lugar de Curar.",
    "AP": "Muito assassino: Ampulheta de Zhonya cedo e Barreira.",
-   "fala": "Muito assassino, pense em Anjo Guardião ou Zhonya, e Barreira."
+   "fala": "pense em Anjo Guardião ou Zhonya e Barreira"
   },
   {
    "cond": "ap",
    "min": 3,
    "AD": "Dano mágico pesado: Presa de Malmortius ou Cimitarra Mercurial, e Passos de Mercúrio.",
    "AP": "Dano mágico pesado: Véu da Banshee e Passos de Mercúrio.",
-   "fala": "Eles têm muito dano mágico, resistência mágica."
+   "fala": "faça resistência mágica"
   },
   {
    "cond": "ad",
    "min": 4,
    "AD": "Quase tudo AD do lado deles: Botas Galvanizadas e Anjo Guardião valem muito.",
    "AP": "Quase tudo AD: Zhonya e Botas Galvanizadas.",
-   "fala": "Eles são quase todos físicos, armadura vale ouro."
+   "fala": "armadura vale ouro"
   },
   {
    "cond": "cc",
    "min": 11,
    "AD": "Muito controle (CC): Passos de Mercúrio e considere Cimitarra Mercurial.",
    "AP": "Muito controle (CC): Passos de Mercúrio e Véu da Banshee.",
-   "fala": "Muito controle do lado deles, Passos de Mercúrio."
+   "fala": "vá de Passos de Mercúrio"
   }
  ],
  "patch": "desconhecido (versão inicial)",
