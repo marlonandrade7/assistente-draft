@@ -32,7 +32,7 @@
   "Jinx",
   "Tristana"
  ],
- "bonus_favorito": 2.5,
+ "bonus_favorito": 0,
  "apelidos": {
   "Ziggs": "Michelle"
  },
@@ -50,5 +50,7 @@
  "dicas_inicio_segundos": 180,
  "alertas_itens_meio_jogo": false,
  "coach_fala_completa": false,
- "avisos_ouro": true
+ "avisos_ouro": true,
+ "prioridade": "meta",
+ "suporte_confiavel": false
 }

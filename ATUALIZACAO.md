@@ -7,5 +7,8 @@
    - `perfis`: dica e tags de campeões que mudaram de identidade.
    - `grupos`: incluir campeões novos ou reworks nos grupos certos.
    - `builds`: trocar nomes de itens que mudaram ou foram removidos.
+   - `meta`: nota de 1 a 5 de cada ADC no patch (5 = S, 4 = A, 3 = B, 2 = C, 1 = D). Fazer pelo consenso de 3+ tier lists
+     do patch (Emerald+, Solo/Duo), dando mais peso a taxa de vitória do que a taxa de escolha ou de ban.
+     Atualizar também `meta._patch`. Isso vale toda semana, mesmo que o patch só mude números.
 4. Atualizar `versao` (data AAAA-MM-DD, sempre maior que a anterior) e `patch`, e registrar o resumo em `HISTORICO.md`.
 5. Conferir que o JSON é válido (`python -m json.tool regras.json`) antes do commit.

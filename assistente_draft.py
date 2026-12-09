@@ -199,6 +199,10 @@ class Analise:
         self.apelidos = {norm(k): v for k, v in cfg.get("apelidos", {}).items()}
         self.recorde = {}
         self.atualizar_recorde()
+        # meta do patch (regras.json -> "meta") e como pesar favoritos e suporte (config.json)
+        self.meta = {norm(k): v for k, v in (regras.get("meta") or {}).items() if not k.startswith("_")}
+        self.por_meta = cfg.get("prioridade", "meta") == "meta"
+        self.sup_confiavel = cfg.get("suporte_confiavel", True)
 
     def atualizar_recorde(self):
         """Vitórias/derrotas por campeão, das últimas 60 partidas salvas pelo coach."""
@@ -357,11 +361,24 @@ class Analise:
                 if txt:
                     motivos.append((v, txt))
 
+            # força no patch atual
+            tier = self.meta.get(chave)
+            if tier:
+                rotulo = {5: "S", 4: "A", 3: "B", 2: "C", 1: "D"}.get(tier, "?")
+                peso = 2.0 if self.por_meta else 1.0
+                add((tier - 3) * peso, f"tier {rotulo} no patch" if tier >= 4 else
+                    (f"fraco no patch (tier {rotulo})" if tier <= 2 else None))
+            # sem confiar no suporte: ADC que se vira sozinho vale mais
+            if not self.sup_confiavel:
+                if "autoprotecao" in tags or "seguro" in tags:
+                    add(1.5, "se vira sem depender do suporte")
+                if "precisa_peel" in tags or "combo_engage" in tags:
+                    add(-1.5, "depende muito do suporte")
             # sinergia com o SEU suporte (a lista de suportes de cada ADC fica no regras.json)
             if meu_sup:
                 combina = {norm(x) for x in p.get("suportes", "").split(",")}
                 if meu_sup["chave"] in combina:
-                    add(3, f"combina muito com {meu_sup['nome']}")
+                    add(3 if self.sup_confiavel else 1.5, f"combina com {meu_sup['nome']}")
                 elif "encantador" in meu_sup["grupos"] and "combo_engage" in tags and "precisa_peel" not in tags:
                     add(-1, f"{meu_sup['nome']} não dá o engage que você precisa")
                 elif "engage" in meu_sup["grupos"] and "precisa_peel" in tags:
@@ -446,7 +463,7 @@ class Analise:
                 elif taxa <= 0.40:
                     add(-1.5, f"seu histórico de {self.perfis[chave]['nome']} tá ruim ({reg[0]}V {reg[1]}D)")
             # preferência pessoal
-            if chave in self.favs:
+            if chave in self.favs and not self.por_meta:
                 bonus = max(self.cfg.get("bonus_favorito", 2.5), 2.5)
                 perde = any(adv["chave"] in self.match.get(chave, {}).get("perde", ()) for adv in adcs_inimigos)
                 add(bonus / 2 if perde else bonus, None)  # favorito não salva matchup perdido
@@ -557,7 +574,7 @@ class Analise:
                     titulo += " (ADC deles ainda não apareceu)"
                 out["secoes"].append((titulo, linhas))
                 # a voz fica nos seus favoritos; só sugere outro se ele for MUITO melhor nesse jogo
-                fav = next((r for r in ranking if r[1] in self.favs), None)
+                fav = None if self.por_meta else next((r for r in ranking if r[1] in self.favs), None)
                 melhor = ranking[0]
                 fav_perde = fav and any("perde a lane" in c for c in fav[3])
                 if fav and melhor[1] not in self.favs and melhor[0] - fav[0] < (1 if fav_perde else 3):
@@ -571,7 +588,7 @@ class Analise:
                 segundo = outros[0] if outros else -99
                 if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
                     frase = f"Vai de {self.falar_nome(top)}"
-                    if top not in self.favs or top_pts - segundo >= 3:
+                    if (not self.por_meta and top not in self.favs) or top_pts - segundo >= 3:
                         frase = f"Jogo perfeito pra {self.falar_nome(top)}"
                     if pros:
                         frase += ", " + pros[0]

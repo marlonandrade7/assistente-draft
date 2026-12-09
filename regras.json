@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-08e",
+ "versao": "2026-12-09",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1065,7 +1065,7 @@
    "fala": "vá de Passos de Mercúrio"
   }
  ],
- "patch": "desconhecido (versão inicial)",
+ "patch": "26.23",
  "objetivos": {
   "_sobre": "Tempos em segundos de jogo usados pela assistente ao vivo. Conferir a cada temporada.",
   "dragao_inicio": 300,
@@ -1079,5 +1079,34 @@
  },
  "pronuncia_multilingue": {
   "_sobre": "Pra voz multilíngue (padrão), que já fala inglês: só use se algum nome sair errado. Ex.: \"Kai'Sa\": \"Kai Sa\"."
+ },
+ "meta": {
+  "_sobre": "Força de cada ADC no patch atual (5 = S, 4 = A, 3 = B, 2 = C, 1 = D). Consenso de tier lists por taxa de vitória, Emerald+, patch 26.23. Atualizado toda semana pela tarefa automática.",
+  "_patch": "26.23",
+  "Xayah": 5,
+  "Jinx": 5,
+  "Jhin": 5,
+  "Kai'Sa": 5,
+  "Smolder": 5,
+  "Miss Fortune": 4,
+  "Kog'Maw": 4,
+  "Twitch": 4,
+  "Yunara": 4,
+  "Zeri": 4,
+  "Aphelios": 3,
+  "Samira": 3,
+  "Sivir": 3,
+  "Ashe": 3,
+  "Draven": 3,
+  "Tristana": 3,
+  "Caitlyn": 2,
+  "Varus": 2,
+  "Vayne": 2,
+  "Lucian": 2,
+  "Senna": 2,
+  "Ziggs": 2,
+  "Ezreal": 1,
+  "Nilah": 1,
+  "Kalista": 1
  }
 }
