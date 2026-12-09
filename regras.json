@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-09d",
+ "versao": "2026-12-09e",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1113,7 +1113,8 @@
   "_sobre": "Como a voz chama cada item, pelo código do item. Ex.: \"3031\": \"o Gume\". Vale mais que a lista interna."
  },
  "nucleo": {
-  "_sobre": "Núcleo de build de cada ADC pelo CÓDIGO do item, na ordem. 'alternativo' entra quando 'alt_quando' bate: na_frente, atras, poucos_tanques (0-1 tanque deles), muitos_tanques (2+). Conferido a cada patch pela tarefa automática.",
+  "_sobre": "Núcleo de build de cada ADC pelo CÓDIGO do item, na ordem. Fonte: build principal mais usada no OP.GG (Emerald+, Solo/Duo, patches 26.21-26.23); a 'alternativo' vem da 2ª build mais usada e entra quando 'alt_quando' bate: na_frente, atras, poucos_tanques (0-1 tanque deles), muitos_tanques (2+). Atualizado toda semana pela tarefa automática.",
+  "_fonte": "op.gg, dezembro/2026",
   "Vayne": [
    {
     "padrao": 3153,
@@ -1134,16 +1135,120 @@
     ]
    }
   ],
-  "Kog'Maw": [
+  "Jinx": [
    {
-    "padrao": 3153,
-    "alternativo": 6672,
+    "padrao": 2523
+   },
+   {
+    "padrao": 3085
+   },
+   {
+    "padrao": 3031,
+    "alternativo": 3036,
     "alt_quando": [
-     "poucos_tanques"
+     "muitos_tanques"
+    ]
+   }
+  ],
+  "Caitlyn": [
+   {
+    "padrao": 2523,
+    "alternativo": 6676,
+    "alt_quando": [
+     "na_frente"
     ]
    },
    {
+    "padrao": 3031
+   },
+   {
+    "padrao": 3036
+   }
+  ],
+  "Tristana": [
+   {
+    "padrao": 3032
+   },
+   {
+    "padrao": 3031
+   },
+   {
+    "padrao": 6675
+   }
+  ],
+  "Kai'Sa": [
+   {
+    "padrao": 6672
+   },
+   {
     "padrao": 3124
+   },
+   {
+    "padrao": 3302
+   }
+  ],
+  "Xayah": [
+   {
+    "padrao": 3032
+   },
+   {
+    "padrao": 6675
+   },
+   {
+    "padrao": 3031
+   }
+  ],
+  "Jhin": [
+   {
+    "padrao": 6697
+   },
+   {
+    "padrao": 3046,
+    "alternativo": 6676,
+    "alt_quando": [
+     "na_frente"
+    ]
+   },
+   {
+    "padrao": 3031
+   }
+  ],
+  "Smolder": [
+   {
+    "padrao": 3508
+   },
+   {
+    "padrao": 3071
+   },
+   {
+    "padrao": 3161,
+    "alternativo": 3094,
+    "alt_quando": [
+     "poucos_tanques"
+    ]
+   }
+  ],
+  "Miss Fortune": [
+   {
+    "padrao": 3072,
+    "alternativo": 6697,
+    "alt_quando": [
+     "na_frente"
+    ]
+   },
+   {
+    "padrao": 6676
+   },
+   {
+    "padrao": 3031
+   }
+  ],
+  "Kog'Maw": [
+   {
+    "padrao": 3124
+   },
+   {
+    "padrao": 6675
    },
    {
     "padrao": 3302,
@@ -1155,82 +1260,17 @@
   ],
   "Twitch": [
    {
-    "padrao": 3153,
-    "alternativo": 6672,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
+    "padrao": 6676
    },
    {
-    "padrao": 3124
+    "padrao": 3085
    },
    {
-    "padrao": 3085,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
+    "padrao": 3031
    }
   ],
   "Yunara": [
    {
-    "padrao": 3153,
-    "alternativo": 6672,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   },
-   {
-    "padrao": 3124
-   },
-   {
-    "padrao": 3302,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Kalista": [
-   {
-    "padrao": 3153,
-    "alternativo": 6672,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   },
-   {
-    "padrao": 3124
-   },
-   {
-    "padrao": 3302,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Varus": [
-   {
-    "padrao": 3153,
-    "alternativo": 3032,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   },
-   {
-    "padrao": 3124
-   },
-   {
-    "padrao": 3302,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Jinx": [
-   {
     "padrao": 3032,
     "alternativo": 6672,
     "alt_quando": [
@@ -1238,232 +1278,26 @@
     ]
    },
    {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3094,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Caitlyn": [
-   {
-    "padrao": 3032,
-    "alternativo": 6676,
-    "alt_quando": [
-     "na_frente"
-    ]
+    "padrao": 3085
    },
    {
     "padrao": 3031
-   },
-   {
-    "padrao": 3094,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Tristana": [
-   {
-    "padrao": 3032,
-    "alternativo": 6676,
-    "alt_quando": [
-     "na_frente"
-    ]
-   },
-   {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3094,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Aphelios": [
-   {
-    "padrao": 3032,
-    "alternativo": 6672,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   },
-   {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3085,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Xayah": [
-   {
-    "padrao": 3032,
-    "alternativo": 3508,
-    "alt_quando": [
-     "atras"
-    ]
-   },
-   {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3085,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
    }
   ],
   "Zeri": [
    {
-    "padrao": 6672,
-    "alternativo": 3032,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
+    "padrao": 3032
+   },
+   {
+    "padrao": 3085
    },
    {
     "padrao": 3031
-   },
-   {
-    "padrao": 3085,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
    }
   ],
-  "Ashe": [
+  "Aphelios": [
    {
-    "padrao": 6672,
-    "alternativo": 3032,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   },
-   {
-    "padrao": 3153
-   },
-   {
-    "padrao": 3124,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Kai'Sa": [
-   {
-    "padrao": 6672,
-    "alternativo": 3153,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   },
-   {
-    "padrao": 3124
-   },
-   {
-    "padrao": 3115,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Jhin": [
-   {
-    "padrao": 6676,
-    "alternativo": 3032,
-    "alt_quando": [
-     "atras"
-    ]
-   },
-   {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3094,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Miss Fortune": [
-   {
-    "padrao": 6676,
-    "alternativo": 3032,
-    "alt_quando": [
-     "atras"
-    ]
-   },
-   {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3094,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Draven": [
-   {
-    "padrao": 6676,
-    "alternativo": 3032,
-    "alt_quando": [
-     "atras"
-    ]
-   },
-   {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3036,
-    "alternativo": 3072,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   }
-  ],
-  "Samira": [
-   {
-    "padrao": 6676,
-    "alternativo": 6672,
-    "alt_quando": [
-     "atras"
-    ]
-   },
-   {
-    "padrao": 3031
-   },
-   {
-    "padrao": 3036,
-    "alternativo": 3072,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   }
-  ],
-  "Senna": [
-   {
-    "padrao": 6676,
-    "alternativo": 3508,
-    "alt_quando": [
-     "atras"
-    ]
+    "padrao": 6676
    },
    {
     "padrao": 3031
@@ -1472,19 +1306,71 @@
     "padrao": 3036
    }
   ],
-  "Smolder": [
+  "Samira": [
    {
-    "padrao": 3508,
+    "padrao": 6676
+   },
+   {
+    "padrao": 3031
+   },
+   {
+    "padrao": 3036,
+    "alternativo": 6673,
+    "alt_quando": [
+     "atras"
+    ]
+   }
+  ],
+  "Sivir": [
+   {
+    "padrao": 3032
+   },
+   {
+    "padrao": 6675
+   },
+   {
+    "padrao": 3031
+   }
+  ],
+  "Ashe": [
+   {
+    "padrao": 2523,
+    "alternativo": 6672,
+    "alt_quando": [
+     "muitos_tanques"
+    ]
+   },
+   {
+    "padrao": 3046
+   },
+   {
+    "padrao": 3031
+   }
+  ],
+  "Draven": [
+   {
+    "padrao": 3072
+   },
+   {
+    "padrao": 2523,
     "alternativo": 6676,
     "alt_quando": [
      "na_frente"
     ]
    },
    {
-    "padrao": 6675
+    "padrao": 3031
+   }
+  ],
+  "Varus": [
+   {
+    "padrao": 3087
    },
    {
-    "padrao": 3031,
+    "padrao": 3124
+   },
+   {
+    "padrao": 3302,
     "alternativo": 3036,
     "alt_quando": [
      "muitos_tanques"
@@ -1493,96 +1379,79 @@
   ],
   "Lucian": [
    {
-    "padrao": 3508,
-    "alternativo": 6676,
-    "alt_quando": [
-     "na_frente"
-    ]
+    "padrao": 3508
    },
    {
     "padrao": 6675
-   },
-   {
-    "padrao": 3031,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Sivir": [
-   {
-    "padrao": 3508,
-    "alternativo": 6672,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   },
-   {
-    "padrao": 6675
-   },
-   {
-    "padrao": 3031,
-    "alternativo": 3036,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
-   }
-  ],
-  "Ezreal": [
-   {
-    "padrao": 3004
-   },
-   {
-    "padrao": 3078,
-    "alternativo": 3508,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   },
-   {
-    "padrao": 3036,
-    "alternativo": 6694,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
-   }
-  ],
-  "Nilah": [
-   {
-    "padrao": 6672,
-    "alternativo": 3153,
-    "alt_quando": [
-     "muitos_tanques"
-    ]
    },
    {
     "padrao": 3031
+   }
+  ],
+  "Senna": [
+   {
+    "padrao": 3087
    },
    {
-    "padrao": 3036,
-    "alternativo": 3072,
-    "alt_quando": [
-     "poucos_tanques"
-    ]
+    "padrao": 3071
+   },
+   {
+    "padrao": 2523
    }
   ],
   "Ziggs": [
    {
-    "padrao": 3118,
-    "alternativo": 6655,
+    "padrao": 6655,
+    "alternativo": 2503,
     "alt_quando": [
-     "poucos_tanques"
+     "muitos_tanques"
     ]
    },
    {
     "padrao": 4645
    },
    {
-    "padrao": 3135,
-    "alternativo": 3089,
+    "padrao": 3089
+   }
+  ],
+  "Ezreal": [
+   {
+    "padrao": 3078
+   },
+   {
+    "padrao": 3042
+   },
+   {
+    "padrao": 3161
+   }
+  ],
+  "Nilah": [
+   {
+    "padrao": 6676
+   },
+   {
+    "padrao": 3031
+   },
+   {
+    "padrao": 3036,
+    "alternativo": 6673,
     "alt_quando": [
-     "poucos_tanques"
+     "atras"
+    ]
+   }
+  ],
+  "Kalista": [
+   {
+    "padrao": 3087
+   },
+   {
+    "padrao": 3124
+   },
+   {
+    "padrao": 3302,
+    "alternativo": 6665,
+    "alt_quando": [
+     "atras"
     ]
    }
   ]

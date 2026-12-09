@@ -68,7 +68,9 @@ APELIDOS_ITENS = {
     6675: "a Navori", 3124: "a Guinsoo", 3123: "o Chamado do Carrasco", 3035: "o Último Sussurro",
     3026: "o Anjo", 6673: "o Arco-escudo", 3157: "a Zhonya", 3135: "o Cajado do Vazio", 3165: "o Morello",
     3916: "o Orbe", 3156: "a Malmortius", 3102: "a Banshee", 3139: "a Cimitarra", 3091: "o Fim da Razão",
-    1038: "a B.F.", 3032: "a Yun Tal", 3004: "a Manamune", 3078: "a Trinity", 3115: "o Nashor", 3118: "a Malignância",
+    1038: "a B.F.", 2523: "a Hexótica", 6697: "a Húbris", 3071: "o Cutelo Negro", 3161: "a Lança de Shojin",
+    3087: "a Statikk", 3042: "a Muramana", 3070: "a Lágrima", 6665: "o Jak'Sho", 2503: "a Tocha",
+    3095: "o Stormrazor", 3032: "a Yun Tal", 3004: "a Manamune", 3078: "a Trinity", 3115: "o Nashor", 3118: "a Malignância",
     6655: "o Luden", 4645: "a Chama Sombria", 3089: "o Rabadon", 3302: "a Terminus", 3508: "o Ceifador", 6694: "o Rancor",
 }
 # itens de dano de ADC, na ordem em que costumam ser fechados (pra fase núcleo: "já pode fechar o Gume")

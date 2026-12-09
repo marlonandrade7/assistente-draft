@@ -13,5 +13,8 @@
    - `nucleo`: núcleo de build de cada ADC (código do item, na ordem), com `alternativo` e `alt_quando`
      (na_frente, atras, poucos_tanques, muitos_tanques). Conferir com as builds mais usadas do patch (Emerald+)
      e trocar itens que saíram do meta. Use sempre o código do item (ex.: 3153 = Lâmina do Rei Destruído).
+     Fonte: página de build de cada campeão no OP.GG (op.gg/lol/champions/<nome>/build/adc), "core builds":
+     a mais usada vira o `padrao`; a 2ª mais usada vira o `alternativo` com o `alt_quando` que fizer sentido.
+     Código de item desconhecido: procure "<nome do item> item ID" (metabot.gg ou u.gg mostram o ID).
 4. Atualizar `versao` (data AAAA-MM-DD, sempre maior que a anterior) e `patch`, e registrar o resumo em `HISTORICO.md`.
 5. Conferir que o JSON é válido (`python -m json.tool regras.json`) antes do commit.
