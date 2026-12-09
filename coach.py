@@ -54,6 +54,28 @@ def _n(s):
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
+def numeros_br(texto):
+    """1.59 -> 1,59 e 21,000 -> 21.000 (jeito brasileiro, na tela e na voz)."""
+    import re
+    texto = re.sub(r"(\d)\.(\d{1,2})(?!\d)", r"\1,\2", texto)
+    antes = None
+    while antes != texto:
+        antes = texto
+        texto = re.sub(r"(\d),(\d{3})(?!\d)", r"\1.\2", texto)
+    return texto
+
+
+def para_fala(texto):
+    """Deixa o texto do relatório bom de ouvir: tira emoji, explica abreviações."""
+    import re
+    t = re.sub(r"[^\w\s.,;:!?%()/+\-'ºª×–—]", "", texto)
+    t = re.sub(r"(\d+)/(\d+)/(\d+)", r"\1 abates, \2 mortes e \3 assistências", t)
+    t = t.replace("CS/min", "CS por minuto").replace("/min", " por minuto").replace("2+", "dois ou mais")
+    t = re.sub(r"(\d) min\b", r"\1 minutos", t)
+    t = t.replace("KDA", "K D A").replace(" — ", ". ").replace("—", ",").replace("×", " a ")
+    return re.sub(r"\s+", " ", t).strip()
+
+
 # ---------------------------------------------------------------- normalização dos dados
 def normalizar_historico(jogo, puuid):
     """Formato do /lol-match-history/v1/games/{id} -> lista de jogadores + meu id."""
@@ -258,6 +280,34 @@ class Coach:
         if eu["dano_torre"] >= 4000 and minutos >= 20:
             bom.append((1, f"Boa pressão em torre ({eu['dano_torre']} de dano em estruturas)."))
 
+        # dano: estar nas lutas x bater nas lutas (responde ao "falta bater mais")
+        outros = [p for p in time_meu if p["pid"] != eu["pid"]]
+        ranking_dano = sorted(time_meu, key=lambda p: -p["dano"])
+        pos_dano = ranking_dano.index(eu) + 1
+        dano_min = eu["dano"] / minutos
+        dano_ouro = eu["dano"] / max(eu["ouro"], 1)
+        med_dano_ouro = sum(p["dano"] / max(p["ouro"], 1) for p in outros) / max(len(outros), 1)
+        dano_luta = eu["dano"] / max(eu["k"] + eu["a"], 1)
+        med_dano_luta = sum(p["dano"] / max(p["k"] + p["a"], 1) for p in outros) / max(len(outros), 1)
+        leitura_dano = []
+        if kp < R["kp"]["baixo"] and dano_luta >= med_dano_luta:
+            leitura_dano.append(f"Quando você estava na luta, bateu bem ({dano_luta:,.0f} de dano por abate/assistência, "
+                                f"média do time {med_dano_luta:,.0f}). O que pesou foi estar em poucas lutas "
+                                f"({kp:.0%} dos abates): o time sente isso como 'falta dano'.")
+        elif dano_luta < med_dano_luta * 0.8:
+            leitura_dano.append(f"Nas lutas o dano saiu baixo ({dano_luta:,.0f} por abate/assistência, média do time "
+                                f"{med_dano_luta:,.0f}). Fique no alcance máximo batendo no alvo mais perto, sem parar "
+                                "de atacar pra fugir cedo demais.")
+        if dano_ouro < med_dano_ouro * 0.8:
+            leitura_dano.append(f"Seu ouro virou pouco dano ({dano_ouro:.2f} de dano por ouro, time {med_dano_ouro:.2f}). "
+                                "Itens fechados mais cedo e menos tempo farmando sozinho durante as lutas ajudam.")
+        elif dano_ouro >= med_dano_ouro * 1.15:
+            bom.append((2, f"Aproveitou bem o ouro: {dano_ouro:.2f} de dano por ouro (time {med_dano_ouro:.2f})."))
+        if pos_dano == 1 and parte_dano >= R["dano_time"]["baixo"]:
+            bom.append((2, f"Maior dano do time ({eu['dano']:,})."))
+        elif pos_dano >= 4:
+            ruim.append((2, f"Só o {pos_dano}º maior dano do time. ADC precisa estar entre os 2 primeiros."))
+
         # itens x dicas do draft
         conds = draft.get("conds") or {}
         cats = set()
@@ -317,19 +367,44 @@ class Coach:
                   f"{int(minutos)} min{' — ' + fila if fila else ''} — nota {nota}")
         secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else []))]
         if bom:
-            secoes.append(("✅ Continue fazendo", [t for _, t in bom[:4]]))
+            secoes.append(("✅ Continue fazendo", [t for _, t in bom[:6]]))
         if ruim:
-            secoes.append(("🎯 Pra melhorar", [t for _, t in ruim[:4]]))
+            secoes.append(("🎯 Pra melhorar", [t for _, t in ruim[:6]]))
+        if leitura_dano:
+            secoes.append(("🔎 Seu dano", leitura_dano))
+        recebido_time = sum(p["dano_recebido"] for p in time_meu) or 1
+        numeros = [
+            f"Dano em campeões: {eu['dano']:,} ({parte_dano:.0%} do time, {pos_dano}º do time, {dano_min:,.0f}/min).",
+            f"Ouro: {eu['ouro']:,} ({eu['ouro'] / minutos:,.0f}/min). CS: {eu['cs']} ({cs_min:.1f}/min)"
+            + (f", {cs10} aos 10 min" if cs10 is not None else "")
+            + (f" ({'+' if dif_cs10 >= 0 else ''}{dif_cs10} contra o {opo_nome})" if dif_cs10 is not None else "") + ".",
+            f"Participação: {kp:.0%} dos abates. Mortes antes dos 15 min: {mortes_cedo}.",
+            f"Dano recebido: {eu['dano_recebido']:,} ({eu['dano_recebido'] / recebido_time:.0%} do time).",
+            f"Visão: {eu['visao']} ({visao_min:.1f}/min), {eu['sentinelas']} sentinelas colocadas, "
+            f"{eu['sentinelas_mortas']} destruídas, {eu['controle']} de controle compradas.",
+        ]
+        if opo:
+            numeros.append(f"{opo_nome}: {opo['k']}/{opo['d']}/{opo['a']}, {opo['dano']:,} de dano, "
+                           f"{opo['cs']} CS, {opo['ouro']:,} de ouro.")
+        if dif_ouro15 is not None:
+            numeros.append(f"Ouro aos 15 min contra o {opo_nome}: {'+' if dif_ouro15 >= 0 else ''}{dif_ouro15}.")
+        secoes.append(("📊 Números", numeros))
         if tendencia:
             secoes.append(("📈 Sua evolução", tendencia))
-        fala = f"{res} de {self.analise.falar_nome(info['chave'])}, nota {nota}."
+        import re
+
+        def curta(t):
+            return re.sub(r"\s*\([^)]*\)", "", t.split(":")[0].split(".")[0]).replace("2+", "dois ou mais").strip()
+        fala = (f"{res} de {self.analise.falar_nome(info['chave'])}, nota {nota}. "
+                f"Você fez {parte_dano:.0%} do dano do time e participou de {kp:.0%} dos abates.")
         if bom:
-            fala += " Continue: " + bom[0][1].split(":")[0].rstrip(".") + "."
+            fala += " Continue: " + "; ".join(curta(t) for _, t in bom[:2]) + "."
         if ruim:
-            import re
-            frase = re.sub(r"\s*\([^)]*\)", "", ruim[0][1].split(".")[0]).replace("2+", "dois ou mais")
-            fala += " Pra melhorar: " + frase + "."
-        return {"titulo": titulo, "secoes": secoes, "fala": fala, "registro": reg}
+            fala += " Pra melhorar: " + "; ".join(curta(t) for _, t in ruim[:3]) + "."
+        if leitura_dano:
+            fala += " " + leitura_dano[0].split(".")[0].split(" (")[0] + "."
+        secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
+        return {"titulo": numeros_br(titulo), "secoes": secoes, "fala": fala, "registro": reg}
 
     def salvar_relatorio(self, rel):
         pasta = os.path.join(self.pasta, "relatorios")

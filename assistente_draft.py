@@ -599,7 +599,7 @@ class Voz:
         self._trava = threading.Lock()
         threading.Thread(target=self._loop, daemon=True).start()
 
-    def falar(self, texto, prioridade=2):
+    def falar(self, texto, prioridade=2, validade=None):
         if not texto:
             return
         if not self.ativa:
@@ -608,14 +608,15 @@ class Voz:
         with self._trava:
             self._seq += 1
             seq = self._seq
-        self.fila.put((prioridade, seq, time.time(), texto))
+        prazo = validade if validade is not None else (25 if prioridade <= 1 else 12)
+        self.fila.put((prioridade, seq, time.time() + prazo, texto))
 
     def _loop(self):
         while True:
-            prio, _, quando, texto = self.fila.get()
+            prio, _, prazo, texto = self.fila.get()
             if not self.ativa:
                 continue
-            if time.time() - quando > (25 if prio <= 1 else 12):
+            if time.time() > prazo:
                 continue  # passou o momento, não adianta mais falar
             if self.neural and self.falhas_neural < 3 and self._neural(texto):
                 continue
@@ -656,7 +657,7 @@ class Voz:
         env = dict(os.environ, VOZ_TEXTO=texto, VOZ_VEL=self.vel)
         try:
             subprocess.run(["powershell", "-NoProfile", "-Command", self.SCRIPT], env=env,
-                           creationflags=0x08000000, timeout=60)
+                           creationflags=0x08000000, timeout=300)
         except Exception as e:
             print("Voz falhou:", e)
 
@@ -1017,8 +1018,13 @@ def trabalhador(args, cfg, regras, saida, voz):
                     if relatorio.get("registro"):
                         coach.salvar_relatorio(relatorio)
                         analise.atualizar_recorde()
-                    if relatorio.get("fala"):
-                        voz.falar(relatorio["fala"])
+                    if cfg.get("coach_fala_completa", True) and relatorio.get("secoes"):
+                        # lê o relatório inteiro, seção por seção (pode levar uns minutos)
+                        for titulo_s, linhas in relatorio["secoes"]:
+                            texto = cm.para_fala(titulo_s + ". " + " ".join(linhas))
+                            voz.falar(texto, 3, validade=900)
+                    elif relatorio.get("fala"):
+                        voz.falar(cm.para_fala(relatorio["fala"]))
             elif relatorio:
                 saida.put(("Coach — resumo da última partida", relatorio["secoes"]))
             else:

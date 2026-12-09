@@ -11,7 +11,9 @@ O QUE ELE FAZ
   e dá dicas de lane ("Lucian de Pressione o Ataque: não aceite troca longa"), e a cada 15 s olha os itens
   deles pra ajustar sua build ao vivo (eles fecharam armadura -> penetração; muita cura -> anti-cura;
   assassino forte -> item defensivo). Fala cada alerta uma vez só ("voz_em_jogo" no config liga/desliga).
-- COACH no fim da partida: nota, o que continuar fazendo e o que melhorar (farm, CS aos 10 min, mortes
+- COACH no fim da partida: nota, o que continuar fazendo, o que melhorar, uma leitura do seu dano (se faltou
+  estar nas lutas ou bater nelas) e todos os números da partida; a voz lê o relatório inteiro
+  ("coach_fala_completa": false no config pra ela falar só o resumo). Analisa farm, CS aos 10 min, mortes
   antes dos 15 e se foram por gank, ouro contra o ADC deles, dano, participação, visão e se a build respondeu
   às ameaças do time inimigo). Fala o resumo em voz e salva um .txt na pasta "relatorios".
 - Aprende com você: guarda seus números em historico_partidas.json, mostra sua evolução e, com 5+ partidas

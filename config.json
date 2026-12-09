@@ -48,5 +48,6 @@
  "aviso_vida_baixa": true,
  "aviso_ouro": 1600,
  "dicas_inicio_segundos": 180,
- "alertas_itens_meio_jogo": false
+ "alertas_itens_meio_jogo": false,
+ "coach_fala_completa": true
 }
