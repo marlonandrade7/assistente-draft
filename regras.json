@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-09e",
+ "versao": "2026-12-10",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1065,7 +1065,7 @@
    "fala": "vá de Passos de Mercúrio"
   }
  ],
- "patch": "26.23",
+ "patch": "26.24",
  "objetivos": {
   "_sobre": "Tempos em segundos de jogo usados pela assistente ao vivo. Conferir a cada temporada.",
   "dragao_inicio": 300,
@@ -1081,40 +1081,41 @@
   "_sobre": "Pra voz multilíngue (padrão), que já fala inglês: só use se algum nome sair errado. Ex.: \"Kai'Sa\": \"Kai Sa\"."
  },
  "meta": {
-  "_sobre": "Força de cada ADC no patch atual (5 = S, 4 = A, 3 = B, 2 = C, 1 = D). Consenso de tier lists por taxa de vitória, Emerald+, patch 26.23. Atualizado toda semana pela tarefa automática.",
-  "_patch": "26.23",
+  "_sobre": "Força de cada ADC no patch atual (5 = S, 4 = A, 3 = B, 2 = C, 1 = D). Consenso de tier lists por taxa de vitória, Emerald+, patch 26.24. Atualizado toda semana pela tarefa automática.",
+  "_patch": "26.24",
   "Xayah": 5,
-  "Jinx": 5,
-  "Jhin": 5,
-  "Kai'Sa": 5,
   "Smolder": 5,
+  "Kog'Maw": 5,
+  "Zeri": 5,
+  "Draven": 5,
+  "Jinx": 4,
+  "Jhin": 4,
   "Miss Fortune": 4,
-  "Kog'Maw": 4,
   "Twitch": 4,
-  "Yunara": 4,
-  "Zeri": 4,
-  "Aphelios": 3,
-  "Samira": 3,
-  "Sivir": 3,
-  "Ashe": 3,
-  "Draven": 3,
+  "Sivir": 4,
+  "Yunara": 3,
   "Tristana": 3,
-  "Caitlyn": 2,
-  "Varus": 2,
-  "Vayne": 2,
+  "Ashe": 3,
+  "Varus": 3,
+  "Vayne": 3,
+  "Ziggs": 3,
+  "Nilah": 3,
+  "Kalista": 3,
+  "Kai'Sa": 2,
+  "Aphelios": 2,
+  "Samira": 2,
   "Lucian": 2,
   "Senna": 2,
-  "Ziggs": 2,
-  "Ezreal": 1,
-  "Nilah": 1,
-  "Kalista": 1
+  "Caitlyn": 1,
+  "Ezreal": 1
  },
  "apelidos_itens": {
-  "_sobre": "Como a voz chama cada item, pelo código do item. Ex.: \"3031\": \"o Gume\". Vale mais que a lista interna."
+  "_sobre": "Como a voz chama cada item, pelo código do item. Ex.: \"3031\": \"o Gume\". Vale mais que a lista interna.",
+  "2512": "os Virotes"
  },
  "nucleo": {
-  "_sobre": "Núcleo de build de cada ADC pelo CÓDIGO do item, na ordem. Fonte: build principal mais usada no OP.GG (Emerald+, Solo/Duo, patches 26.21-26.23); a 'alternativo' vem da 2ª build mais usada e entra quando 'alt_quando' bate: na_frente, atras, poucos_tanques (0-1 tanque deles), muitos_tanques (2+). Atualizado toda semana pela tarefa automática.",
-  "_fonte": "op.gg, dezembro/2026",
+  "_sobre": "Núcleo de build de cada ADC pelo CÓDIGO do item, na ordem. Fonte: build principal mais usada no OP.GG (Emerald+, Solo/Duo, patch 26.24; com amostra pequena ou dados velhos, mantém a build anterior); a 'alternativo' vem da 2ª build mais usada e entra quando 'alt_quando' bate: na_frente, atras, poucos_tanques (0-1 tanque deles), muitos_tanques (2+). Atualizado toda semana pela tarefa automática.",
+  "_fonte": "op.gg, 10/dez/2026 (patch 26.24)",
   "Vayne": [
    {
     "padrao": 3153,
@@ -1152,10 +1153,10 @@
   ],
   "Caitlyn": [
    {
-    "padrao": 2523,
-    "alternativo": 6676,
+    "padrao": 6676,
+    "alternativo": 2523,
     "alt_quando": [
-     "na_frente"
+     "atras"
     ]
    },
    {
@@ -1170,10 +1171,18 @@
     "padrao": 3032
    },
    {
-    "padrao": 3031
+    "padrao": 6675,
+    "alternativo": 3031,
+    "alt_quando": [
+     "na_frente"
+    ]
    },
    {
-    "padrao": 6675
+    "padrao": 3031,
+    "alternativo": 6675,
+    "alt_quando": [
+     "na_frente"
+    ]
    }
   ],
   "Kai'Sa": [
@@ -1184,7 +1193,11 @@
     "padrao": 3124
    },
    {
-    "padrao": 3302
+    "padrao": 3302,
+    "alternativo": 3115,
+    "alt_quando": [
+     "poucos_tanques"
+    ]
    }
   ],
   "Xayah": [
@@ -1195,7 +1208,11 @@
     "padrao": 6675
    },
    {
-    "padrao": 3031
+    "padrao": 3031,
+    "alternativo": 3036,
+    "alt_quando": [
+     "muitos_tanques"
+    ]
    }
   ],
   "Jhin": [
@@ -1231,16 +1248,24 @@
   "Miss Fortune": [
    {
     "padrao": 3072,
-    "alternativo": 6697,
+    "alternativo": 6676,
     "alt_quando": [
-     "na_frente"
+     "muitos_tanques"
     ]
    },
    {
-    "padrao": 6676
+    "padrao": 6676,
+    "alternativo": 3031,
+    "alt_quando": [
+     "muitos_tanques"
+    ]
    },
    {
-    "padrao": 3031
+    "padrao": 3031,
+    "alternativo": 3036,
+    "alt_quando": [
+     "muitos_tanques"
+    ]
    }
   ],
   "Kog'Maw": [
@@ -1252,9 +1277,9 @@
    },
    {
     "padrao": 3302,
-    "alternativo": 3036,
+    "alternativo": 3085,
     "alt_quando": [
-     "muitos_tanques"
+     "poucos_tanques"
     ]
    }
   ],
@@ -1263,7 +1288,11 @@
     "padrao": 6676
    },
    {
-    "padrao": 3085
+    "padrao": 2512,
+    "alternativo": 3085,
+    "alt_quando": [
+     "na_frente"
+    ]
    },
    {
     "padrao": 3031
@@ -1286,7 +1315,11 @@
   ],
   "Zeri": [
    {
-    "padrao": 3032
+    "padrao": 3032,
+    "alternativo": 3095,
+    "alt_quando": [
+     "na_frente"
+    ]
    },
    {
     "padrao": 3085
@@ -1297,13 +1330,25 @@
   ],
   "Aphelios": [
    {
-    "padrao": 6676
+    "padrao": 6676,
+    "alternativo": 2523,
+    "alt_quando": [
+     "poucos_tanques"
+    ]
    },
    {
-    "padrao": 3031
+    "padrao": 3031,
+    "alternativo": 3046,
+    "alt_quando": [
+     "poucos_tanques"
+    ]
    },
    {
-    "padrao": 3036
+    "padrao": 3036,
+    "alternativo": 3031,
+    "alt_quando": [
+     "poucos_tanques"
+    ]
    }
   ],
   "Samira": [
@@ -1323,7 +1368,11 @@
   ],
   "Sivir": [
    {
-    "padrao": 3032
+    "padrao": 3032,
+    "alternativo": 3508,
+    "alt_quando": [
+     "atras"
+    ]
    },
    {
     "padrao": 6675
@@ -1385,7 +1434,11 @@
     "padrao": 6675
    },
    {
-    "padrao": 3031
+    "padrao": 3031,
+    "alternativo": 3071,
+    "alt_quando": [
+     "muitos_tanques"
+    ]
    }
   ],
   "Senna": [
@@ -1449,7 +1502,7 @@
    },
    {
     "padrao": 3302,
-    "alternativo": 6665,
+    "alternativo": 3091,
     "alt_quando": [
      "atras"
     ]

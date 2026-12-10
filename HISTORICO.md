@@ -3,3 +3,4 @@
 - 2026-12-08: versão inicial.
 - 2026-12-09: meta (tier por campeão) do patch 26.23 adicionada; prioridade por meta.
 - 2026-12-09: núcleo de build dos 25 ADCs refeito com as builds mais usadas do OP.GG (Emerald+, 26.21-26.23).
+- 2026-12-10: patch 26.24 (Vayne Q buff, Kai'Sa Q nerf, Xayah AD/nível nerf, Ziggs buff; sem mudança de matchups). Meta: sobem Draven (3→5), Kog'Maw e Zeri (4→5), Sivir (3→4), Kalista e Nilah (1→3), Vayne, Varus e Ziggs (2→3); caem Kai'Sa (5→2), Jinx e Jhin (5→4), Yunara (4→3), Aphelios e Samira (3→2), Caitlyn (2→1). Núcleo pelo OP.GG 26.24: Caitlyn abre de Coletora, Twitch com Virotes do Caçador de Demônios (2512), Tristana Yun Tal→Navori→Gume, MF Sedenta→Coletora→Gume; novas alternativas em Kai'Sa, Xayah, Kog'Maw, Zeri, Aphelios, Sivir, Lucian e Kalista. Yunara e Senna mantidos (dados velhos/amostra pequena).
