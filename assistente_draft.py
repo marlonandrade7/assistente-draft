@@ -17,6 +17,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import ssl
 import subprocess
 import sys
@@ -41,6 +42,63 @@ def norm(nome):
 def carregar_json(nome):
     with open(os.path.join(PASTA, nome), encoding="utf-8") as f:
         return json.load(f)
+
+
+# ---------------------------------------------------------------- atualização do programa
+# arquivos do programa que se atualizam sozinhos (nunca o config.json: lá ficam seu pool e seus favoritos)
+ARQUIVOS_CODIGO = ["assistente_draft.py", "ao_vivo.py", "coach.py", "analisar_historico.bat", "LEIA-ME.txt"]
+
+
+def atualizar_codigo(cfg):
+    """Baixa a versão nova do programa do mesmo lugar do regras.json (GitHub) e devolve True se trocou algo.
+    Só troca se TODOS os arquivos baixarem e os .py novos compilarem; a versão antiga fica em backup_codigo/.
+    Desliga com "atualizar_codigo": false no config.json."""
+    if getattr(sys, "frozen", False) or not cfg.get("atualizar_codigo", True) \
+            or os.environ.get("ASSISTENTE_ATUALIZADO"):
+        return False
+    url = (cfg.get("url_regras") or "").strip()
+    if not url.endswith("regras.json"):
+        return False
+    base = url[: -len("regras.json")]
+    novos = {}
+    try:
+        for nome in ARQUIVOS_CODIGO:
+            with urllib.request.urlopen(base + nome, timeout=8) as r:
+                conteudo = r.read()
+            try:
+                with open(os.path.join(PASTA, nome), "rb") as f:
+                    atual = f.read()
+            except OSError:
+                atual = None
+            if conteudo and conteudo != atual:
+                novos[nome] = conteudo
+    except Exception as e:  # sem internet: segue com a versão que já tem
+        print("Não consegui procurar atualização do programa:", e)
+        return False
+    if not novos:
+        return False
+    for nome, conteudo in novos.items():
+        if nome.endswith(".py"):
+            try:
+                compile(conteudo.decode("utf-8"), nome, "exec")
+            except Exception as e:
+                print("A versão nova veio com erro, mantive a atual:", nome, e)
+                return False
+    backup = os.path.join(PASTA, "backup_codigo", time.strftime("%Y-%m-%d_%H%M%S"))
+    try:
+        os.makedirs(backup, exist_ok=True)
+        for nome, conteudo in novos.items():
+            caminho = os.path.join(PASTA, nome)
+            if os.path.exists(caminho):
+                shutil.copy2(caminho, os.path.join(backup, nome))
+            with open(caminho + ".novo", "wb") as f:
+                f.write(conteudo)
+            os.replace(caminho + ".novo", caminho)
+    except Exception as e:
+        print("Não consegui gravar a atualização:", e)
+        return False
+    print("Programa atualizado:", ", ".join(novos))
+    return True
 
 
 # ---------------------------------------------------------------- regras / config
@@ -1326,6 +1384,14 @@ def main():
     ap.add_argument("--sem-janela", action="store_true", help="só texto no terminal")
     ap.add_argument("--testar-voz", action="store_true", help="fala os termos do jogo pra conferir a pronúncia")
     args = ap.parse_args()
+    try:
+        if atualizar_codigo(carregar_json("config.json")):
+            # reabre com a versão nova (uma vez só: a variável evita laço)
+            subprocess.Popen([sys.executable, os.path.abspath(__file__)] + sys.argv[1:],
+                             env=dict(os.environ, ASSISTENTE_ATUALIZADO="1"), cwd=PASTA)
+            return
+    except Exception as e:
+        print("Atualização do programa falhou, seguindo com a versão atual:", e)
     cfg, regras = carregar_config()
     if args.testar_voz:
         Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}
@@ -1346,6 +1412,8 @@ def main():
               cfg.get("voz_neural", "pt-BR-ThalitaMultilingualNeural"), cfg.get("voz_neural_velocidade", "+5%"))
     Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}
     Voz.extra_multi = {k: v for k, v in (regras.get("pronuncia_multilingue") or {}).items() if not k.startswith("_")}
+    if os.environ.get("ASSISTENTE_ATUALIZADO"):
+        voz.falar("Atualizei o programa pra versão nova", 2, validade=60)
     voz.falar("Assistente pronta, bora jogar", 2, validade=60)
     saida = queue.Queue()
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
