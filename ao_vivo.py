@@ -167,6 +167,17 @@ class AoVivo:
         except Exception:
             pass
 
+    def _rearmar(self, iid, ouro, custo, itens_client):
+        """Libera um novo aviso de compra do item só depois que você GASTOU o ouro
+        (o ouro caiu abaixo do que foi avisado). Antes era 40% do item, e com componente
+        de ~1000 num item de ~3000 isso repetia a mesma frase a cada leitura."""
+        aviso = self.ouro_avisado.get(iid)
+        if aviso is None:
+            return
+        limite = custo if aviso == "inteiro" else (itens_client.get(aviso) or {}).get("preco", 0)
+        if ouro < limite:
+            self.ouro_avisado.pop(iid, None)
+
     def _pode(self, chave, segundos):
         agora = time.time()
         if agora - self.cooldown.get(chave, -1e9) < segundos:
@@ -439,8 +450,7 @@ class AoVivo:
                             self.ouro_avisado[iid] = comp
                             falas.append((2, f"Dá pra comprar {self.apelido(comp, itens_client)}, que vira "
                                              f"{self.apelido(iid, itens_client).split(' ', 1)[-1]}"))
-                    if ouro < custo * 0.4:
-                        self.ouro_avisado.pop(iid, None)
+                    self._rearmar(iid, ouro, custo, itens_client)
             # campeão sem núcleo cadastrado: fecha o item de dano que você já começou ("já pode fechar o Gume")
             for iid in (NUCLEO_ADC if tipo == "AD" and not proxima else []):
                 d = itens_client.get(iid)
@@ -457,8 +467,8 @@ class AoVivo:
                         self.ouro_avisado[iid] = "inteiro"
                         self.cooldown["ouro"] = time.time()
                         falas.append((2, f"Já pode fechar {self.apelido(iid, itens_client)}"))
-                elif ouro < custo * 0.4:
-                    self.ouro_avisado.pop(iid, None)
+                else:
+                    self._rearmar(iid, ouro, custo, itens_client)
                 break
         for chave, alvo in liberados:
             if tenho(alvo["cat"]):
@@ -488,8 +498,7 @@ class AoVivo:
                         self.ouro_avisado[iid] = comp
                         falas.append((2, f"Dá pra comprar {self.apelido(comp, itens_client)}, que vira "
                                          f"{self.apelido(iid, itens_client).split(' ', 1)[-1]}"))
-                if ouro < custo * 0.4:  # gastou: pode avisar de novo depois
-                    self.ouro_avisado.pop(iid, None)
+                self._rearmar(iid, ouro, custo, itens_client)  # gastou: pode avisar de novo depois
             break
         da_pra = linha is not None and ("já dá pra comprar!" in linha or "já dá pra fechar!" in linha)
         if nucleo and not liberados and linha is None:
