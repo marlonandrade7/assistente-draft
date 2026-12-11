@@ -6,3 +6,4 @@ dist/
 *.spec
 cache_voz/
 logs/
+backup_codigo/

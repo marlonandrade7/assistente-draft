@@ -1130,15 +1130,143 @@ class Janela:
         for w in (topo, self.titulo):
             w.bind("<ButtonPress-1>", self._inicio)
             w.bind("<B1-Motion>", self._arrastar)
+        # abas: Agora (draft e partida ao vivo), Histórico (análise das últimas partidas), Partidas (resumos e logs)
+        abas = tk.Frame(self.root, bg="#161c25")
+        abas.pack(fill="x")
+        self.botoes_aba = {}
+        for nome in ("Agora", "Histórico", "Partidas"):
+            b = tk.Button(abas, text=nome, command=lambda n=nome: self.trocar_aba(n), bd=0, padx=10, pady=2,
+                          font=("Segoe UI", 9), bg="#161c25", fg="#8a96a6", activebackground="#222b38",
+                          activeforeground="#e8c96b")
+            b.pack(side="left")
+            self.botoes_aba[nome] = b
         self.fase = tk.Label(self.root, text="Esperando o client do LoL…", fg="#7fd1ff", bg="#11151c",
                              font=("Segoe UI", 9, "bold"), anchor="w")
         self.fase.pack(fill="x", padx=8, pady=(6, 0))
+        # barra de ações (só nas abas Histórico e Partidas)
+        self.acoes = tk.Frame(self.root, bg="#11151c")
+        self.btn_analisar = tk.Button(self.acoes, text="Analisar agora", command=self.pedir_analise, bd=0,
+                                      padx=8, bg="#2a3546", fg="#e8c96b", activebackground="#34425a",
+                                      font=("Segoe UI", 8, "bold"))
+        self.btn_pasta = tk.Button(self.acoes, text="Abrir pasta", command=self.abrir_pasta, bd=0, padx=8,
+                                   bg="#2a3546", fg="#dfe6ee", activebackground="#34425a", font=("Segoe UI", 8))
+        self.lista = tk.Listbox(self.root, height=7, bg="#161c25", fg="#dfe6ee", bd=0, highlightthickness=0,
+                                selectbackground="#2a3546", selectforeground="#e8c96b", font=("Segoe UI", 9),
+                                activestyle="none")
+        self.lista.bind("<<ListboxSelect>>", self._abrir_item)
+        self.arquivos_lista = []
         self.txt = tk.Text(self.root, bg="#11151c", fg="#dfe6ee", bd=0, wrap="word",
                            font=("Segoe UI", 9), padx=8, pady=6)
         self.txt.pack(fill="both", expand=True)
         self.txt.tag_configure("h", foreground="#e8c96b", font=("Segoe UI", 9, "bold"), spacing1=6)
         self.txt.config(state="disabled")
         self.minimizada = False
+        self.aba = "Agora"
+        self.agora = ("Esperando o client do LoL…", [])  # o que a aba Agora mostra (vem do trabalhador)
+        self.pedido_historico = threading.Event()        # botão "Analisar agora" -> trabalhador
+        self.trocar_aba("Agora")
+
+    # --- abas
+    def trocar_aba(self, nome):
+        self.aba = nome
+        for n, b in self.botoes_aba.items():
+            b.config(fg="#e8c96b" if n == nome else "#8a96a6", bg="#222b38" if n == nome else "#161c25")
+        self.acoes.pack_forget()
+        self.lista.pack_forget()
+        self.btn_analisar.pack_forget()
+        self.btn_pasta.pack_forget()
+        if nome == "Agora":
+            self._desenhar(*self.agora)
+            return
+        self.acoes.pack(fill="x", padx=8, pady=(4, 0), before=self.txt)
+        if nome == "Histórico":
+            self.btn_analisar.pack(side="left")
+            self.btn_pasta.pack(side="left", padx=6)
+            arq = self._arquivos("relatorios", lambda f: f.endswith("_historico.txt"))
+            if arq:
+                self._desenhar("Análise do histórico — " + self._data_arquivo(arq[0]), self._ler_relatorio(arq[0]))
+            else:
+                self._desenhar("Análise do histórico", [("Ainda não tem análise", [
+                    "Clique em \"Analisar agora\" (com o client do LoL aberto e fora de partida).",
+                    "Ela também roda sozinha uma vez por dia, quando você abre o programa."])])
+        else:
+            self.btn_pasta.pack(side="left")
+            self.lista.pack(fill="x", padx=8, pady=(4, 0), before=self.txt)
+            self._preencher_partidas()
+
+    def _arquivos(self, pasta, filtro):
+        caminho = os.path.join(PASTA, pasta)
+        try:
+            nomes = [f for f in os.listdir(caminho) if f.endswith(".txt") and filtro(f)]
+        except OSError:
+            return []
+        return sorted((os.path.join(caminho, f) for f in nomes), key=os.path.getmtime, reverse=True)
+
+    @staticmethod
+    def _data_arquivo(caminho):
+        return time.strftime("%d/%m %H:%M", time.localtime(os.path.getmtime(caminho)))
+
+    @staticmethod
+    def _ler_relatorio(caminho):
+        """Relatório salvo (título de seção sem recuo, itens com '  - ') -> seções pra mostrar."""
+        secoes, atual = [], None
+        try:
+            linhas = open(caminho, encoding="utf-8").read().splitlines()
+        except OSError:
+            return [("Erro", ["Não consegui abrir o arquivo."])]
+        for l in linhas:
+            if l.startswith("  - ") and atual is not None:
+                atual[1].append(l[4:])
+            elif l.strip():
+                atual = (l.strip(), [])
+                secoes.append(atual)
+        return secoes
+
+    def _preencher_partidas(self):
+        """Lista os resumos do coach e os logs da voz, do mais novo pro mais velho."""
+        itens = []
+        for arq in self._arquivos("relatorios", lambda f: not f.endswith("_historico.txt")):
+            secs = self._ler_relatorio(arq)
+            resumo = secs[0][1][0] if secs and secs[0][1] else os.path.basename(arq)
+            itens.append((os.path.getmtime(arq), f"📋 {self._data_arquivo(arq)}  {resumo.split(' (KDA')[0].split(' — nota')[0]}", arq))
+        for arq in self._arquivos("logs", lambda f: f.startswith("partida_")):
+            itens.append((os.path.getmtime(arq) - 1, f"🗒 {self._data_arquivo(arq)}  o que a voz falou", arq))
+        itens.sort(key=lambda x: -x[0])
+        self.lista.delete(0, "end")
+        self.arquivos_lista = [a for _, _, a in itens[:60]]
+        for _, rotulo, _ in itens[:60]:
+            self.lista.insert("end", rotulo)
+        if self.arquivos_lista:
+            self._desenhar("Partidas", [("Escolha uma partida", ["📋 é o resumo do coach; 🗒 é o log do que a voz falou."])])
+        else:
+            self._desenhar("Partidas", [("Nada ainda", ["Os resumos e logs aparecem aqui depois da primeira partida."])])
+
+    def _abrir_item(self, _e=None):
+        sel = self.lista.curselection()
+        if not sel or sel[0] >= len(self.arquivos_lista):
+            return
+        arq = self.arquivos_lista[sel[0]]
+        if os.path.basename(os.path.dirname(arq)) == "logs":
+            try:
+                linhas = [l for l in open(arq, encoding="utf-8").read().splitlines() if " falou" in l]
+            except OSError:
+                linhas = []
+            self._desenhar("Log da voz — " + self._data_arquivo(arq),
+                           [("O que ela falou", linhas or ["Nenhuma fala registrada nessa partida."])])
+        else:
+            self._desenhar("Resumo — " + self._data_arquivo(arq), self._ler_relatorio(arq))
+
+    def pedir_analise(self):
+        self.pedido_historico.set()
+        self.trocar_aba("Agora")
+
+    def abrir_pasta(self):
+        pasta = os.path.join(PASTA, "relatorios" if self.aba == "Histórico" else "logs")
+        os.makedirs(pasta, exist_ok=True)
+        try:
+            os.startfile(pasta)
+        except Exception:
+            pass
 
     def _inicio(self, e):
         self._x, self._y = e.x, e.y
@@ -1166,6 +1294,12 @@ class Janela:
         self.btn_voz.config(text="🔊" if self.voz.ativa else "🔇")
 
     def mostrar(self, fase, secoes):
+        """Conteúdo novo da aba Agora (vem do trabalhador). Nas outras abas só guarda."""
+        self.agora = (fase, secoes)
+        if self.aba == "Agora":
+            self._desenhar(fase, secoes)
+
+    def _desenhar(self, fase, secoes):
         self.fase.config(text=fase)
         self.txt.config(state="normal")
         self.txt.delete("1.0", "end")
@@ -1336,13 +1470,18 @@ def trabalhador(args, cfg, regras, saida, voz):
             else:
                 # análise do histórico: uma vez por dia (ou na hora, com --historico / analisar_historico.bat)
                 marca_hist = os.path.join(PASTA, "historico_analisado_em.txt")
-                if not hist_feito:
+                pedido = getattr(args, "pedido_hist", None)
+                agora_pedido = bool(pedido and pedido.is_set())   # botão "Analisar agora" da aba Histórico
+                if not hist_feito or agora_pedido:
                     hist_feito = True
+                    if pedido:
+                        pedido.clear()
                     try:
                         ultimo = open(marca_hist, encoding="utf-8").read().strip()
                     except Exception:
                         ultimo = ""
-                    if args.historico or (cfg.get("historico_diario", True) and ultimo != time.strftime("%Y-%m-%d")):
+                    if agora_pedido or args.historico or (cfg.get("historico_diario", True)
+                                                          and ultimo != time.strftime("%Y-%m-%d")):
                         saida.put(("Analisando seu histórico de partidas…", []))
                         hist_rel = coach.analisar_historico(
                             fonte, 20, progresso=lambda i, n: saida.put((f"Analisando seu histórico… partida {i} de {n}", [])))
@@ -1416,6 +1555,7 @@ def main():
         voz.falar("Atualizei o programa pra versão nova", 2, validade=60)
     voz.falar("Assistente pronta, bora jogar", 2, validade=60)
     saida = queue.Queue()
+    args.pedido_hist = threading.Event()  # aba Histórico -> "Analisar agora"
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
 
     if args.sem_janela:
@@ -1432,6 +1572,7 @@ def main():
                         print("   • " + l)
     else:
         jan = Janela(voz)
+        jan.pedido_historico = args.pedido_hist
         ultimo = [None]
         ultimo_topo = [0.0]
 
