@@ -175,7 +175,8 @@ class AoVivo:
         self.ouro_avisado = {}
         self.morto_ouro = False
         self.motivos = {}          # por que cada item de situação entrou ("o Malphite tem 2 itens de armadura")
-        self.rec_falada = {}       # quando cada mudança de build foi falada (pra não repetir o motivo logo depois)
+        self.diagnostico = None    # ("sobreviver", "você morreu 3 vezes pro Zed") ou None (precisa de dano)
+        self.rec_falada = {}     # quando cada mudança de build foi falada (pra não repetir o motivo logo depois)
         self.urgencia = {}         # quão urgente é cada item de situação (>= URGENTE fura o núcleo)
         self.armadura_deles = 0    # itens de armadura fechados pelo time deles (muda o núcleo pra 'muitos tanques')
         self.ultimo_aviso_compra = 0
@@ -394,11 +395,35 @@ class AoVivo:
             if f["ci"]["chave"] in SUPRESSAO and f["k"] - f["d"] >= 2 and not _tenho(meus_nomes, "qss"):
                 pede("qss", 2 + (f["k"] - f["d"]) * 0.4, f"a ult do {f['nome']} te prende e só a "
                      + ("Zhonya" if sou_ap else "Mercurial") + " escapa")
-        # você morrendo demais
+        # você morrendo demais: QUEM está te matando decide o item (a pergunta "do que eu preciso?")
         sc_eu = eu.get("scores") or {}
+        mapa = {}
+        for j in dados.get("allPlayers", []):
+            for k in ("riotIdGameName", "summonerName", "riotId", "championName"):
+                if j.get(k):
+                    mapa[_n(str(j[k]).split("#")[0])] = j
+        mortes_por = {}
+        for ev in (dados.get("events") or {}).get("Events", []) or []:
+            if ev.get("EventName") == "ChampionKill" and mapa.get(_n(str(ev.get("VictimName", "")).split("#")[0])) is eu:
+                assassino = mapa.get(_n(str(ev.get("KillerName", "")).split("#")[0]))
+                if assassino and assassino.get("team") != eu.get("team"):
+                    ch = self._champ(assassino)["chave"]
+                    mortes_por[ch] = mortes_por.get(ch, 0) + 1
+        self.diagnostico = None
+        if mortes_por:
+            ch, n = max(mortes_por.items(), key=lambda kv: kv[1])
+            f = next((x for x in fichas if x["ci"]["chave"] == ch), None)
+            if f and n >= 2 and sc_eu.get("deaths", 0) >= 3:
+                motivo = f"você morreu {n} vezes pro {f['nome']}"
+                self.diagnostico = ("sobreviver", motivo)
+                if f["dano"] == "AP" and not _tenho(meus_nomes, "resist_magica"):
+                    pede("rm", 2.5 + n * 0.75, motivo + ", e o dano dele é mágico")
+                elif f["dano"] != "AP" and not _tenho(meus_nomes, "defensivo"):
+                    pede("defensivo", 2.5 + n * 0.75, motivo)
         if sc_eu.get("deaths", 0) - sc_eu.get("kills", 0) >= 4 and not _tenho(meus_nomes, "defensivo"):
             pede("defensivo", 2 + (sc_eu.get("deaths", 0) - sc_eu.get("kills", 0)) * 0.3,
                  "você tá morrendo muito, sobreviver vale mais que dano agora")
+            self.diagnostico = self.diagnostico or ("sobreviver", "você tá morrendo muito")
 
         ordem = sorted(recs.items(), key=lambda kv: -kv[1][0])
         self.alvos_vivos = [k for k, _ in ordem]
@@ -631,8 +656,25 @@ class AoVivo:
         if eu.get("isDead"):
             # acabou de morrer: aproveita a loja (sem anunciar a morte)
             if not self.morto_ouro and not falas and ouro >= 900:
-                if da_pra:
-                    falas.append((2, f"Aproveita a base e fecha {self.apelido(alvo_iid, itens_client)}"))
+                # a pergunta do back: "do que eu preciso agora?", já respondida com o que a partida mostra
+                diag = getattr(self, "diagnostico", None)
+                item = self.apelido(alvo_iid, itens_client) if alvo_iid else None
+                defensivo_agora = bool(liberados) and liberados[0][0] in ("defensivo", "rm", "qss")
+                if diag and diag[0] == "sobreviver" and not defensivo_agora:
+                    # ainda no começo do núcleo: o defensivo vem logo depois do 1º item
+                    pergunta = f"Do que você precisa? Sobreviver, {diag[1]}. Fica mais atrás nas lutas;" \
+                               f" o item defensivo entra depois do seu primeiro item."
+                elif diag and diag[0] == "sobreviver":
+                    pergunta = f"Do que você precisa? Sobreviver: {diag[1]}."
+                elif not nucleo and liberados:
+                    motivo = self.motivos.get(liberados[0][0])
+                    pergunta = "Do que você precisa? " + (f"Responder a eles: {motivo}." if motivo else "Item de situação.")
+                else:
+                    pergunta = "Do que você precisa? Dano: feche seu núcleo."
+                if da_pra and item:
+                    falas.append((2, f"{pergunta} Aproveita a base e fecha {item}"))
+                elif item:
+                    falas.append((2, f"{pergunta} Vai juntando " + ("pro " + item[2:] if item.startswith("o ") else "pra " + item[2:] if item.startswith("a ") else "pra " + item)))
                 else:
                     falas.append((2, f"Tem {ouro} de ouro pra gastar"))
             self.morto_ouro = True
