@@ -156,6 +156,13 @@ class ClientLoL:
     def partida(self, gid):
         return self.get(f"/lol-match-history/v1/games/{gid}")
 
+    def lista_partidas(self, n=20):
+        """Suas últimas partidas no histórico do client (o client guarda ~20)."""
+        r = self.get(f"/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex={n}") or {}
+        jogos = (r.get("games") or {}).get("games") or []
+        return [{"id": g.get("gameId"), "fila": g.get("queueId"), "criada": g.get("gameCreation")}
+                for g in jogos if g.get("gameId")]
+
     def linha_do_tempo(self, gid):
         try:
             return self.get(f"/lol-match-history/v1/game-timelines/{gid}")
@@ -968,6 +975,9 @@ class Simulador:
     def partida(self, gid):
         return Simulador.partida_falsa()
 
+    def lista_partidas(self, n=20):
+        return [{"id": 999, "fila": 420, "criada": int(time.time() * 1000)}]
+
     def linha_do_tempo(self, gid):
         return Simulador.linha_falsa()
 
@@ -1161,6 +1171,7 @@ def trabalhador(args, cfg, regras, saida, voz):
     voz_em_jogo = cfg.get("voz_em_jogo", True)
     avisos_ouro = cfg.get("avisos_ouro", True)   # "já dá pra comprar X" (independe da narração)
     ouro_secoes = []
+    hist_feito, hist_rel = False, None   # análise do histórico de partidas (coach.analisar_historico)
     while True:
         try:
             if not conectado:
@@ -1265,6 +1276,32 @@ def trabalhador(args, cfg, regras, saida, voz):
             elif relatorio:
                 saida.put(("Coach — resumo da última partida", relatorio["secoes"]))
             else:
+                # análise do histórico: uma vez por dia (ou na hora, com --historico / analisar_historico.bat)
+                marca_hist = os.path.join(PASTA, "historico_analisado_em.txt")
+                if not hist_feito:
+                    hist_feito = True
+                    try:
+                        ultimo = open(marca_hist, encoding="utf-8").read().strip()
+                    except Exception:
+                        ultimo = ""
+                    if args.historico or (cfg.get("historico_diario", True) and ultimo != time.strftime("%Y-%m-%d")):
+                        saida.put(("Analisando seu histórico de partidas…", []))
+                        hist_rel = coach.analisar_historico(
+                            fonte, 20, progresso=lambda i, n: saida.put((f"Analisando seu histórico… partida {i} de {n}", [])))
+                        try:
+                            coach.salvar_historico_txt(hist_rel)
+                            with open(marca_hist, "w", encoding="utf-8") as f:
+                                f.write(time.strftime("%Y-%m-%d"))
+                        except Exception:
+                            pass
+                        analise.atualizar_recorde()
+                        if hist_rel.get("fala"):
+                            voz.falar(cm.para_fala(hist_rel["fala"]), 3, validade=900)
+                if hist_rel:
+                    saida.put(("Coach — " + hist_rel["titulo"], hist_rel["secoes"]))
+                    falados.clear()
+                    time.sleep(cfg.get("intervalo_segundos", 1.5))
+                    continue
                 saida.put(("Fora da seleção de campeões", [("Tudo pronto", [
                     "Assim que a seleção começar, eu analiso e te falo o melhor pick.",
                     "Quando a partida acabar, eu te passo o resumo do coach.",
@@ -1285,6 +1322,7 @@ def trabalhador(args, cfg, regras, saida, voz):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--simular", action="store_true", help="seleção de mentira, pra testar")
+    ap.add_argument("--historico", action="store_true", help="analisa suas últimas partidas assim que abrir")
     ap.add_argument("--sem-janela", action="store_true", help="só texto no terminal")
     ap.add_argument("--testar-voz", action="store_true", help="fala os termos do jogo pra conferir a pronúncia")
     args = ap.parse_args()

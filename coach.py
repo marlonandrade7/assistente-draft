@@ -44,7 +44,8 @@ COND_TEXTO = {"cura": "anti-cura", "tanque": "penetração", "mergulho": "item d
               "ap": "resistência mágica", "ad": "armadura", "cc": "Passos de Mercúrio / Cimitarra"}
 FEITICOS = {21: "Barreira", 7: "Curar", 4: "Flash", 1: "Purificar", 3: "Exaustão", 6: "Fantasma",
             14: "Incendiar", 12: "Teleporte", 32: "Teleporte"}
-FILAS = {400: "Normal alternada", 420: "Ranqueada Solo/Duo", 430: "Normal às cegas", 440: "Ranqueada Flex",
+FILAS_SR = {400, 420, 430, 440, 480, 490, 700}  # filas de Summoner's Rift que entram na análise do histórico
+FILAS = {400:"Normal alternada", 420: "Ranqueada Solo/Duo", 430: "Normal às cegas", 440: "Ranqueada Flex",
          480: "Swiftplay", 490: "Partida rápida"}
 
 
@@ -184,8 +185,9 @@ class Coach:
             return frames[minuto].get("participantFrames", {})
         return None
 
-    def analisar(self, jg, timeline=None, draft=None, nomes_itens=None):
-        """jg: partida normalizada. draft: {"conds": {...}, "sugerido": chave, "campeao": chave}."""
+    def analisar(self, jg, timeline=None, draft=None, nomes_itens=None, quando=None):
+        """jg: partida normalizada. draft: {"conds": {...}, "sugerido": chave, "campeao": chave}.
+        quando: data da partida (AAAA-MM-DD HH:MM), pra quem analisa o histórico depois."""
         draft = draft or {}
         nomes_itens = nomes_itens or {}
         eu = next((p for p in jg["jogadores"] if p["pid"] == jg["meu_pid"]), None)
@@ -349,11 +351,13 @@ class Coach:
 
         # histórico e tendência
         hist = self.historico()
-        reg = {"id": jg["id"], "data": time.strftime("%Y-%m-%d %H:%M"), "campeao": info["chave"],
+        reg = {"id": jg["id"], "data": quando or time.strftime("%Y-%m-%d %H:%M"), "campeao": info["chave"],
                "vitoria": eu["vitoria"], "k": eu["k"], "d": eu["d"], "a": eu["a"],
                "cs_min": round(cs_min, 2), "cs10": cs10, "kp": round(kp, 3),
                "dano_time": round(parte_dano, 3), "visao_min": round(visao_min, 2),
-               "minutos": round(minutos, 1), "oponente": opo and self.analise.info(opo["champ"])["chave"]}
+               "minutos": round(minutos, 1), "oponente": opo and self.analise.info(opo["champ"])["chave"],
+               "rota": rota, "fila": jg.get("fila"), "mortes_cedo": mortes_cedo if timeline else None,
+               "dif_ouro15": dif_ouro15, "dif_cs10": dif_cs10, "pos_dano": pos_dano}
         tendencia = []
         ult = [h for h in hist if h.get("id") != jg["id"]][-10:]
         if len(ult) >= 3:
@@ -424,6 +428,170 @@ class Coach:
             fala += " Pra melhorar: " + " e ".join(r) + "."
         secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
         return {"titulo": numeros_br(titulo), "secoes": secoes, "fala": fala, "registro": reg}
+
+    # --- histórico de partidas: analisa uma por uma e junta o que se repete
+    def analisar_historico(self, fonte, n=20, progresso=None):
+        """Puxa suas últimas partidas pelo client (o client guarda ~20), analisa cada uma como o coach
+        pós-partida faz e devolve um resumo do que se repete, em palavras claras."""
+        try:
+            puuid = fonte.puuid()
+        except Exception:
+            puuid = None
+        lista = [g for g in fonte.lista_partidas(n) if g.get("fila") in FILAS_SR]
+        lista.sort(key=lambda g: g.get("criada") or 0)  # da mais antiga pra mais nova (a evolução fica certa)
+        try:
+            nomes_itens = fonte.itens()
+        except Exception:
+            nomes_itens = {}
+        regs = []
+        for i, g in enumerate(lista, 1):
+            if progresso:
+                progresso(i, len(lista))
+            try:
+                jogo = fonte.partida(g["id"])
+                if not jogo:
+                    continue
+                jg = normalizar_historico(jogo, puuid)
+                tl = fonte.linha_do_tempo(g["id"])
+                quando = time.strftime("%Y-%m-%d %H:%M", time.localtime(g["criada"] / 1000)) if g.get("criada") else None
+                rel = self.analisar(jg, tl, None, nomes_itens, quando=quando)
+            except Exception:
+                continue
+            if rel and rel.get("registro"):
+                regs.append(rel["registro"])
+        return self.resumo_historico(regs)
+
+    def resumo_historico(self, regs):
+        R = self.ref
+        if not regs:
+            return {"titulo": "Histórico", "secoes": [("Histórico", [
+                "Não achei partidas de Summoner's Rift no histórico do client."])], "fala": None}
+        adc = [r for r in regs if r.get("rota", "atirador") == "atirador"]
+        base = adc if len(adc) >= 5 else regs
+        n = len(base)
+        vit = [r for r in base if r["vitoria"]]
+        der = [r for r in base if not r["vitoria"]]
+        nome = self.analise.nome
+        secoes = []
+
+        def media(lst, k):
+            vals = [r[k] for r in lst if r.get(k) is not None]
+            return sum(vals) / len(vals) if vals else None
+
+        # visão geral e campeões
+        geral = [f"{n} {'partida' if n == 1 else 'partidas'}{' de atirador' if base is adc else ''} analisada{'' if n == 1 else 's'}: {len(vit)}V {len(der)}D "
+                 f"({len(vit) / n:.0%} de vitórias)."]
+        por_champ = {}
+        for r in base:
+            por_champ.setdefault(r["campeao"], []).append(r)
+        for ch, lst in sorted(por_champ.items(), key=lambda kv: -len(kv[1])):
+            v = sum(1 for r in lst if r["vitoria"])
+            kda = sum(r["k"] + r["a"] for r in lst) / max(sum(r["d"] for r in lst), 1)
+            geral.append(f"{nome(ch)}: {v}V {len(lst) - v}D, KDA {kda:.1f}, {media(lst, 'cs_min'):.1f} CS/min.")
+        secoes.append(("Visão geral", geral))
+
+        # o que muda entre vitória e derrota (é aqui que está o que decide seus jogos)
+        comparar = [("d", "mortes por jogo", "{:.1f}", -1), ("mortes_cedo", "mortes antes dos 15 min", "{:.1f}", -1),
+                    ("cs_min", "CS/min", "{:.1f}", 1), ("cs10", "CS aos 10 min", "{:.0f}", 1),
+                    ("dif_ouro15", "ouro contra o seu oponente aos 15 min", "{:+.0f}", 1),
+                    ("kp", "participação nos abates", "{:.0%}", 1), ("dano_time", "parte do dano do time", "{:.0%}", 1)]
+        difs = []
+        if len(vit) >= 2 and len(der) >= 2:
+            linhas = []
+            for k, rot, fmt, sentido in comparar:
+                mv, md = media(vit, k), media(der, k)
+                if mv is None or md is None:
+                    continue
+                linhas.append(f"{rot[0].upper() + rot[1:]}: {fmt.format(mv)} nas vitórias, {fmt.format(md)} nas derrotas.")
+                escala = {"dif_ouro15": 800, "kp": 0.15, "dano_time": 0.06, "cs10": 12, "cs_min": 1.0,
+                          "d": 2.5, "mortes_cedo": 1.0}[k]
+                difs.append(((mv - md) * sentido / escala, rot, fmt.format(mv), fmt.format(md)))
+            secoes.append(("Vitória × derrota", linhas))
+        difs.sort(reverse=True)
+
+        # o que se repete (problemas e pontos fortes), contando partida por partida
+        def conta(cond):
+            return sum(1 for r in base if cond(r))
+        problemas = [
+            (conta(lambda r: (r.get("mortes_cedo") or 0) >= R["mortes_cedo_alto"]),
+             "morreu 3 vezes ou mais antes dos 15 min",
+             "Na lane, olhe o mapa a cada wave e recue quando o jungle deles sumir; respeite os níveis 2, 3 e 6 deles."),
+            (conta(lambda r: r["d"] >= R["mortes"]["alto"]), f"morreu {R['mortes']['alto']} vezes ou mais",
+             "Nas lutas, fique atrás da sua frontline e bata no alvo mais perto; guarde o flash pra quem pular em você."),
+            (conta(lambda r: r.get("cs10") is not None and r["cs10"] < R["cs10"]["baixo"]),
+             f"ficou abaixo de {R['cs10']['baixo']} CS aos 10 min",
+             "Last hit primeiro, troca depois: não perca minion pra trocar e treine farm sob torre."),
+            (conta(lambda r: r["cs_min"] < R["cs_min"]["baixo"]), f"ficou abaixo de {R['cs_min']['baixo']:.0f} CS/min",
+             "No meio do jogo, pegue a wave do lado antes de ir pra luta e farme o caminho de volta."),
+            (conta(lambda r: r.get("dif_ouro15") is not None and r["dif_ouro15"] <= -800), "perdeu a lane (−800 de ouro aos 15)",
+             "Nas lanes difíceis, jogue pro farm e pro seu pico de item em vez de trocar."),
+            (conta(lambda r: r["kp"] < R["kp"]["baixo"] and r["minutos"] >= 20), "participou de menos de 40% dos abates",
+             "Depois da lane, ande com o time pros dragões e Barão; farm sozinho enquanto o time luta custa o jogo."),
+            (conta(lambda r: r["dano_time"] < R["dano_time"]["baixo"]), "deu menos de 20% do dano do time",
+             "Feche os itens de dano mais cedo e, na luta, fique no alcance máximo batendo sem parar."),
+            (conta(lambda r: r["visao_min"] < R["visao_min"]["baixo"]), "teve visão baixa",
+             "Use o trinket sempre que estiver pronto e compre 1 sentinela de controle por back."),
+        ]
+        problemas = [p for p in problemas if p[0] >= max(2, round(n * 0.3))]
+        problemas.sort(key=lambda p: -p[0])
+        if problemas:
+            secoes.append(("🎯 O que mais se repete", [f"Em {c} de {n} partidas você {txt}. {dica}" for c, txt, dica in problemas[:4]]))
+        fortes = [
+            (conta(lambda r: r["cs_min"] >= R["cs_min"]["bom"]), f"farmou {R['cs_min']['bom']:.0f}+ CS/min"),
+            (conta(lambda r: r["d"] <= R["mortes"]["otimo"] and r["minutos"] >= 20), "morreu 3 vezes ou menos"),
+            (conta(lambda r: r["dano_time"] >= R["dano_time"]["otimo"]), "carregou no dano (28%+ do time)"),
+            (conta(lambda r: r.get("dif_ouro15") is not None and r["dif_ouro15"] >= 800), "ganhou a lane (+800 de ouro aos 15)"),
+            (conta(lambda r: r["kp"] >= R["kp"]["bom"]), "participou de 55%+ dos abates"),
+        ]
+        fortes = [f for f in fortes if f[0] >= max(2, round(n * 0.4))]
+        fortes.sort(key=lambda f: -f[0])
+        if fortes:
+            secoes.append(("✅ Seus pontos fortes", [f"Em {c} de {n} partidas você {txt}." for c, txt in fortes[:3]]))
+
+        # lanes que mais te pegam
+        dificeis = {}
+        for r in der:
+            if r.get("oponente") and (r.get("dif_ouro15") is None or r["dif_ouro15"] <= -300):
+                dificeis[r["oponente"]] = dificeis.get(r["oponente"], 0) + 1
+        dificeis = [(c, k) for k, c in dificeis.items() if c >= 2]
+        if dificeis:
+            secoes.append(("Lanes que mais te pegam", [f"Perdeu {c}x contra {nome(k)} saindo atrás da lane." for c, k in
+                                                      sorted(dificeis, reverse=True)]))
+
+        # foco: uma coisa só, a que mais separa vitória de derrota ou a que mais se repete
+        foco, fala_foco = [], None
+        if difs and difs[0][0] >= 1:
+            _, rot, mv, md = difs[0]
+            foco.append(f"O que mais separa suas vitórias das derrotas é {rot}: {mv} quando você ganha, {md} quando perde.")
+        if problemas:
+            c, txt, dica = problemas[0]
+            foco.append(f"Foco das próximas partidas: {dica}")
+            fala_foco = dica.split(";")[0].split(":")[0]
+        if foco:
+            secoes.insert(1, ("⭐ Foco", foco))
+
+        fala = f"Analisei suas últimas {n} partidas: {len(vit)} vitórias e {len(der)} derrotas."
+        if difs and difs[0][0] >= 1:
+            fala += f" O que mais decide seus jogos é {difs[0][1]}."
+        if problemas:
+            fala += f" O que mais se repete: em {problemas[0][0]} de {n} você {problemas[0][1]}."
+        if fala_foco:
+            fala += f" Foco: {fala_foco[0].lower() + fala_foco[1:]}."
+        secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
+        return {"titulo": f"Suas últimas {n} partidas" if n > 1 else "Sua última partida", "secoes": secoes, "fala": fala}
+
+    def salvar_historico_txt(self, rel):
+        pasta = os.path.join(self.pasta, "relatorios")
+        os.makedirs(pasta, exist_ok=True)
+        nome = time.strftime("%Y-%m-%d_%H%M") + "_historico.txt"
+        with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
+            f.write(rel["titulo"] + "\n\n")
+            for titulo, linhas in rel["secoes"]:
+                f.write(titulo + "\n")
+                for l in linhas:
+                    f.write("  - " + l + "\n")
+                f.write("\n")
+        return nome
 
     def salvar_relatorio(self, rel):
         pasta = os.path.join(self.pasta, "relatorios")
