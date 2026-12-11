@@ -1208,7 +1208,7 @@ def trabalhador(args, cfg, regras, saida, voz):
                         if voz_em_jogo:
                             for prio, frase in n["falas"]:
                                 voz.falar(frase, prio)
-                    if time.time() - ultimo_vivo >= 15:  # runas/itens deles: a cada 15 s basta
+                    if time.time() - ultimo_vivo >= 10:  # runas/itens deles: a cada 10 s basta
                         ultimo_vivo = time.time()
                         try:
                             itens_c = fonte.itens_detalhados()
@@ -1219,6 +1219,10 @@ def trabalhador(args, cfg, regras, saida, voz):
                         t_jogo = (dados.get("gameData") or {}).get("gameTime", 0) or 0
                         if voz_em_jogo and (t_jogo <= dicas_tempo or itens_meio):
                             for f in r["falas"]:
+                                voz.falar(f, 2)
+                        # build ao vivo (o que eles compraram muda a sua build): o jogo todo, cada coisa uma vez
+                        if voz_em_jogo and cfg.get("build_ao_vivo", True):
+                            for f in r.get("falas_build", []):
                                 voz.falar(f, 2)
                     if avisos_ouro:
                         try:
