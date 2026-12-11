@@ -111,6 +111,16 @@ analisa uma por uma e mostra o que se repete: o que separa suas vitórias das de
 (com conselho), seus pontos fortes, as lanes que mais te pegam e um foco. Fica salvo em relatorios\.
 Pra analisar na hora: analisar_historico.bat. Pra desligar a análise diária: "historico_diario": false.
 
+ANÁLISE DETALHADA DE UMA PARTIDA
+Na aba Partidas, escolha uma partida (🎮) e clique em "Análise detalhada" (client do LoL aberto, fora de partida).
+Ela lê a partida e a linha do tempo no client e mostra: sua lane minuto a minuto contra o oponente (CS, ouro,
+nível, onde a lane virou), cada morte (pra quem, quantos inimigos, onde no mapa, com quanto ouro no bolso, se foi
+o primeiro a cair, o que eles pegaram depois), cada luta grande (se você estava, longe ou perto), farm por fase e
+os buracos de farm, tempo de cada item contra o do oponente, ouro parado, sentinelas de controle, objetivos
+(onde você estava em cada dragão/Barão), dano e visão. No topo: PARE IMEDIATAMENTE, MANTENHA e MELHORE.
+Fica salva (⭐ na lista) em relatorios\detalhada_<partida>.txt; "Abrir em tela grande" abre no Bloco de Notas.
+O client guarda só as ~20 partidas mais recentes: as mais antigas não dá pra analisar de novo.
+
 É PERMITIDO?
 Ele só lê duas APIs locais: a do client (a mesma que apps de runas usam) e a API oficial do jogo
 (Live Client Data, feita pela Riot pra apps de terceiros). Não lê nem mexe na memória do jogo, não injeta nada,

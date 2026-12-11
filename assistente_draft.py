@@ -1150,11 +1150,15 @@ class Janela:
                                       font=("Segoe UI", 8, "bold"))
         self.btn_pasta = tk.Button(self.acoes, text="Abrir pasta", command=self.abrir_pasta, bd=0, padx=8,
                                    bg="#2a3546", fg="#dfe6ee", activebackground="#34425a", font=("Segoe UI", 8))
+        self.btn_detalhada = tk.Button(self.acoes, text="Análise detalhada", command=self.pedir_detalhada, bd=0,
+                                       padx=8, bg="#2a3546", fg="#e8c96b", activebackground="#34425a",
+                                       font=("Segoe UI", 8, "bold"))
         self.lista = tk.Listbox(self.root, height=7, bg="#161c25", fg="#dfe6ee", bd=0, highlightthickness=0,
                                 selectbackground="#2a3546", selectforeground="#e8c96b", font=("Segoe UI", 9),
                                 activestyle="none")
         self.lista.bind("<<ListboxSelect>>", self._abrir_item)
         self.arquivos_lista = []
+        self.arquivo_aberto = None   # análise detalhada na tela: o botão abre ela grande no Bloco de Notas
         self.txt = tk.Text(self.root, bg="#11151c", fg="#dfe6ee", bd=0, wrap="word",
                            font=("Segoe UI", 9), padx=8, pady=6)
         self.txt.pack(fill="both", expand=True)
@@ -1164,6 +1168,8 @@ class Janela:
         self.aba = "Agora"
         self.agora = ("Esperando o client do LoL…", [])  # o que a aba Agora mostra (vem do trabalhador)
         self.pedido_historico = threading.Event()        # botão "Analisar agora" -> trabalhador
+        self.pedido_det = queue.Queue()                   # botão "Análise detalhada" -> trabalhador (id da partida)
+        self.nome_campeao = lambda chave: chave           # 'kogmaw' -> "Kog'Maw" (o main troca)
         self.trocar_aba("Agora")
 
     # --- abas
@@ -1175,6 +1181,9 @@ class Janela:
         self.lista.pack_forget()
         self.btn_analisar.pack_forget()
         self.btn_pasta.pack_forget()
+        self.btn_detalhada.pack_forget()
+        self.arquivo_aberto = None
+        self.btn_pasta.config(text="Abrir pasta")
         if nome == "Agora":
             self._desenhar(*self.agora)
             return
@@ -1190,7 +1199,8 @@ class Janela:
                     "Clique em \"Analisar agora\" (com o client do LoL aberto e fora de partida).",
                     "Ela também roda sozinha uma vez por dia, quando você abre o programa."])])
         else:
-            self.btn_pasta.pack(side="left")
+            self.btn_detalhada.pack(side="left")
+            self.btn_pasta.pack(side="left", padx=6)
             self.lista.pack(fill="x", padx=8, pady=(4, 0), before=self.txt)
             self._preencher_partidas()
 
@@ -1222,45 +1232,119 @@ class Janela:
                 secoes.append(atual)
         return secoes
 
-    def _preencher_partidas(self):
-        """Lista os resumos do coach e os logs da voz, do mais novo pro mais velho."""
+    def _preencher_partidas(self, manter=None):
+        """Lista suas partidas (do histórico do coach, com o id pra análise detalhada) e os logs da voz."""
         itens = []
-        for arq in self._arquivos("relatorios", lambda f: not f.endswith("_historico.txt")):
-            secs = self._ler_relatorio(arq)
-            resumo = secs[0][1][0] if secs and secs[0][1] else os.path.basename(arq)
-            itens.append((os.path.getmtime(arq), f"📋 {self._data_arquivo(arq)}  {resumo.split(' (KDA')[0].split(' — nota')[0]}", arq))
+        try:
+            with open(os.path.join(PASTA, "historico_partidas.json"), encoding="utf-8") as f:
+                hist = json.load(f)
+        except Exception:
+            hist = []
+        for h in hist:
+            try:
+                quando = time.mktime(time.strptime(h.get("data", ""), "%Y-%m-%d %H:%M"))
+            except Exception:
+                quando = 0
+            det = os.path.exists(self._caminho_det(h.get("id")))
+            rotulo = (f"{'⭐' if det else '🎮'} {time.strftime('%d/%m %H:%M', time.localtime(quando)) if quando else '?'}  "
+                      f"{'Vitória' if h.get('vitoria') else 'Derrota'} de {self.nome_campeao(h.get('campeao', '?'))} "
+                      f"{h.get('k', 0)}/{h.get('d', 0)}/{h.get('a', 0)}")
+            itens.append((quando, rotulo, ("partida", h)))
         for arq in self._arquivos("logs", lambda f: f.startswith("partida_")):
-            itens.append((os.path.getmtime(arq) - 1, f"🗒 {self._data_arquivo(arq)}  o que a voz falou", arq))
+            itens.append((os.path.getmtime(arq) - 30, f"🗒 {self._data_arquivo(arq)}  o que a voz falou", ("log", arq)))
         itens.sort(key=lambda x: -x[0])
         self.lista.delete(0, "end")
-        self.arquivos_lista = [a for _, _, a in itens[:60]]
-        for _, rotulo, _ in itens[:60]:
+        self.arquivos_lista = [x for _, _, x in itens[:80]]
+        for _, rotulo, _ in itens[:80]:
             self.lista.insert("end", rotulo)
+        self.btn_detalhada.config(state="disabled")
+        if manter is not None:
+            for n, x in enumerate(self.arquivos_lista):
+                if x[0] == "partida" and x[1].get("id") == manter:
+                    self.lista.selection_set(n)
+                    self.lista.see(n)
+                    self.btn_detalhada.config(state="normal")
+            return
         if self.arquivos_lista:
-            self._desenhar("Partidas", [("Escolha uma partida", ["📋 é o resumo do coach; 🗒 é o log do que a voz falou."])])
+            self._desenhar("Partidas", [("Escolha uma partida", [
+                "🎮 partida: clique e depois em \"Análise detalhada\" (⭐ = já tem análise detalhada).",
+                "🗒 log do que a voz falou naquela partida.",
+                "O client guarda só as ~20 partidas mais recentes: as mais antigas não dá pra analisar de novo."])])
         else:
-            self._desenhar("Partidas", [("Nada ainda", ["Os resumos e logs aparecem aqui depois da primeira partida."])])
+            self._desenhar("Partidas", [("Nada ainda", ["Suas partidas aparecem aqui depois da primeira análise "
+                                                         "(ela roda sozinha uma vez por dia) ou da primeira partida."])])
+
+    @staticmethod
+    def _caminho_det(gid):
+        return os.path.join(PASTA, "relatorios", f"detalhada_{gid}.txt")
 
     def _abrir_item(self, _e=None):
         sel = self.lista.curselection()
         if not sel or sel[0] >= len(self.arquivos_lista):
             return
-        arq = self.arquivos_lista[sel[0]]
-        if os.path.basename(os.path.dirname(arq)) == "logs":
+        tipo, x = self.arquivos_lista[sel[0]]
+        if tipo == "log":
+            self.btn_detalhada.config(state="disabled")
+            self._marcar_aberto(x)
             try:
-                linhas = [l for l in open(arq, encoding="utf-8").read().splitlines() if " falou" in l]
+                linhas = [l for l in open(x, encoding="utf-8").read().splitlines() if " falou" in l]
             except OSError:
                 linhas = []
-            self._desenhar("Log da voz — " + self._data_arquivo(arq),
+            self._desenhar("Log da voz — " + self._data_arquivo(x),
                            [("O que ela falou", linhas or ["Nenhuma fala registrada nessa partida."])])
-        else:
-            self._desenhar("Resumo — " + self._data_arquivo(arq), self._ler_relatorio(arq))
+            return
+        self.btn_detalhada.config(state="normal")
+        det = self._caminho_det(x.get("id"))
+        if os.path.exists(det):
+            self._desenhar("Análise detalhada", self._ler_relatorio(det))
+            self._marcar_aberto(det)
+            return
+        self._marcar_aberto(None)
+        cs10 = f", {x['cs10']} CS aos 10 min" if x.get("cs10") is not None else ""
+        self._desenhar("Partida de " + x.get("data", "?"), [("Resumo rápido", [
+            f"{'Vitória' if x.get('vitoria') else 'Derrota'} de {self.nome_campeao(x.get('campeao', '?'))} — "
+            f"{x.get('k', 0)}/{x.get('d', 0)}/{x.get('a', 0)} em {int(x.get('minutos') or 0)} min.",
+            cm.numeros_br(f"{x.get('cs_min', 0):.1f} CS/min{cs10}; {x.get('dano_time', 0):.0%} do dano do time; "
+                          f"{x.get('kp', 0):.0%} dos abates.")]),
+            ("Quer cada detalhe?", ["Clique em \"Análise detalhada\": cada morte (onde, pra quem, com quanto ouro), "
+                                    "cada luta, sua lane minuto a minuto, tempo de cada item, ouro parado, farm por fase, "
+                                    "objetivos, e no fim o que PARAR, MANTER e MELHORAR. Precisa do client do LoL aberto."])])
+
+    def pedir_detalhada(self):
+        sel = self.lista.curselection()
+        if not sel or self.arquivos_lista[sel[0]][0] != "partida":
+            return
+        h = self.arquivos_lista[sel[0]][1]
+        self.pedido_det.put(h.get("id"))
+        self._desenhar("Análise detalhada", [("Analisando…", [
+            "Lendo a partida e a linha do tempo no client. Leva poucos segundos com o client aberto e fora de partida.",
+            "Se você estiver em partida ou na seleção, ela roda assim que você sair."])])
+
+    def mostrar_detalhada(self, caminho, gid):
+        """Chegou uma análise detalhada pronta: mostra na aba Partidas."""
+        if self.aba != "Partidas":
+            self.trocar_aba("Partidas")
+        self._preencher_partidas(manter=gid)
+        self._desenhar("Análise detalhada", self._ler_relatorio(caminho))
+        self._marcar_aberto(caminho)
+        self.trazer_pra_frente()
 
     def pedir_analise(self):
         self.pedido_historico.set()
         self.trocar_aba("Agora")
 
+    def _marcar_aberto(self, caminho):
+        self.arquivo_aberto = caminho
+        if self.aba == "Partidas":
+            self.btn_pasta.config(text="Abrir em tela grande" if caminho else "Abrir pasta")
+
     def abrir_pasta(self):
+        if self.aba == "Partidas" and self.arquivo_aberto and os.path.exists(self.arquivo_aberto):
+            try:
+                os.startfile(self.arquivo_aberto)
+            except Exception:
+                pass
+            return
         pasta = os.path.join(PASTA, "relatorios" if self.aba == "Histórico" else "logs")
         os.makedirs(pasta, exist_ok=True)
         try:
@@ -1469,6 +1553,24 @@ def trabalhador(args, cfg, regras, saida, voz):
                 saida.put(("Coach — resumo da última partida", relatorio["secoes"]))
             else:
                 # análise do histórico: uma vez por dia (ou na hora, com --historico / analisar_historico.bat)
+                pdet = getattr(args, "pedido_det", None)
+                if pdet is not None and not pdet.empty():
+                    gid = pdet.get_nowait()
+                    saida.put(("Análise detalhada…", [("Aguarde", ["Lendo a partida e a linha do tempo no client…"])]))
+                    try:
+                        jogo = fonte.partida(gid)
+                        rel = cm.analise_detalhada(coach, jogo, fonte.linha_do_tempo(gid), fonte.puuid(),
+                                                   fonte.itens_detalhados(), regras) if jogo else None
+                    except Exception as e:
+                        rel = {"titulo": "Análise detalhada", "fala": None,
+                               "secoes": [("Erro", [f"Não consegui analisar essa partida ({e!r})."])]}
+                    if not rel:
+                        rel = {"titulo": "Análise detalhada", "fala": None, "secoes": [("Partida antiga", [
+                            "O client não tem mais essa partida (ele guarda só as ~20 mais recentes)."])]}
+                    caminho = coach.salvar_txt(rel, f"detalhada_{gid}.txt")
+                    args.det_prontos.put((caminho, gid))
+                    if rel.get("fala"):
+                        voz.falar(cm.para_fala(rel["fala"]), 3, validade=900)
                 marca_hist = os.path.join(PASTA, "historico_analisado_em.txt")
                 pedido = getattr(args, "pedido_hist", None)
                 agora_pedido = bool(pedido and pedido.is_set())   # botão "Analisar agora" da aba Histórico
@@ -1556,6 +1658,8 @@ def main():
     voz.falar("Assistente pronta, bora jogar", 2, validade=60)
     saida = queue.Queue()
     args.pedido_hist = threading.Event()  # aba Histórico -> "Analisar agora"
+    args.pedido_det = queue.Queue()       # aba Partidas -> "Análise detalhada" (id da partida)
+    args.det_prontos = queue.Queue()      # trabalhador -> janela (arquivo pronto)
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
 
     if args.sem_janela:
@@ -1573,6 +1677,9 @@ def main():
     else:
         jan = Janela(voz)
         jan.pedido_historico = args.pedido_hist
+        jan.pedido_det = args.pedido_det
+        nomes_champ = {norm(k): k for k in (regras.get("perfis") or {})}
+        jan.nome_campeao = lambda chave: nomes_champ.get(chave, str(chave).title())
         ultimo = [None]
         ultimo_topo = [0.0]
 
@@ -1592,6 +1699,14 @@ def main():
             except Exception as e:
                 # um erro ao desenhar não pode congelar a janela pra sempre
                 print("Erro ao atualizar a janela:", e)
+            try:
+                while True:
+                    caminho, gid = args.det_prontos.get_nowait()
+                    jan.mostrar_detalhada(caminho, gid)
+            except queue.Empty:
+                pass
+            except Exception as e:
+                print("Erro ao mostrar a análise detalhada:", e)
             # fora da partida, a cada 3 s reafirma o 'sempre no topo' (dentro do jogo não,
             # pra não atrapalhar a tela cheia)
             fase_atual = ultimo[0][0] if ultimo[0] else ""

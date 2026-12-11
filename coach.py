@@ -580,6 +580,20 @@ class Coach:
         secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
         return {"titulo": f"Suas últimas {n} partidas" if n > 1 else "Sua última partida", "secoes": secoes, "fala": fala}
 
+    def salvar_txt(self, rel, nome):
+        """Grava um relatório (título + seções) em relatorios/<nome> e devolve o caminho."""
+        pasta = os.path.join(self.pasta, "relatorios")
+        os.makedirs(pasta, exist_ok=True)
+        caminho = os.path.join(pasta, nome)
+        with open(caminho, "w", encoding="utf-8") as f:
+            f.write(rel["titulo"] + "\n\n")
+            for titulo, linhas in rel["secoes"]:
+                f.write(titulo + "\n")
+                for l in linhas:
+                    f.write("  - " + l + "\n")
+                f.write("\n")
+        return caminho
+
     def salvar_historico_txt(self, rel):
         pasta = os.path.join(self.pasta, "relatorios")
         os.makedirs(pasta, exist_ok=True)
@@ -605,3 +619,432 @@ class Coach:
                     f.write("  - " + l + "\n")
                 f.write("\n")
         return nome
+
+
+# ================================================================ análise detalhada (uma partida escolhida)
+# Mapa do Summoner's Rift: azul (time 100) embaixo à esquerda, vermelho (200) em cima à direita.
+# O rio corta na diagonal x + y ≈ 14800; o meio é a diagonal x ≈ y.
+DRAGAO_POS, BARAO_POS = (9866, 4414), (5007, 10471)
+
+
+def _regiao(pos, meu_time):
+    """Onde no mapa: 'na sua base', 'na bot lane', 'no rio', 'na selva deles'..."""
+    if not pos:
+        return "?"
+    x, y = pos.get("x", 0), pos.get("y", 0)
+    if x < 4000 and y < 4000:
+        return "na sua base" if meu_time == 100 else "na base deles"
+    if x > 10800 and y > 10800:
+        return "na base deles" if meu_time == 100 else "na sua base"
+    lado_meu = (x + y < 14800) == (meu_time == 100)
+    if (y < 2600 and x > 3500) or (x > 12200 and y < 11300):
+        return "na bot lane" + ("" if lado_meu else ", do lado deles")
+    if (x < 2600 and y > 3500) or (y > 12200 and x < 11300):
+        return "no topo"
+    if abs(x - y) < 1300:
+        return "no meio"
+    if abs(x + y - 14800) < 1600:
+        return "no rio" + (" perto do dragão" if x > y else " perto do Barão")
+    return "na sua selva" if lado_meu else "na selva deles"
+
+
+def _mm(ms):
+    s = int(ms / 1000)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _dist(a, b):
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
+def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
+    """Análise pesada de UMA partida: lane minuto a minuto, cada morte, cada luta, compras e tempo de item,
+    ouro parado, farm por fase, objetivos, visão e dano. Termina com PARE / MANTENHA / MELHORE.
+    jogo: /lol-match-history/v1/games/{id}; timeline: /lol-match-history/v1/game-timelines/{id}."""
+    an, R = coach.analise, coach.ref
+    jg = normalizar_historico(jogo, puuid)
+    eu = next((p for p in jg["jogadores"] if p["pid"] == jg["meu_pid"]), None)
+    if not eu:
+        return {"titulo": "Análise detalhada", "secoes": [("Erro", ["Não achei você nessa partida."])], "fala": None}
+    bruto = {p.get("participantId"): p for p in jogo.get("participants", [])}
+    st = bruto.get(eu["pid"], {}).get("stats", {})
+    frames = (timeline or {}).get("frames", [])
+    eventos = [ev for fr in frames for ev in fr.get("events", [])]
+    minutos = max(jg["duracao"] / 60.0, 1)
+    meu_time = eu["time"]
+    nome = {p["pid"]: an.info(p["champ"])["nome"] for p in jg["jogadores"]}
+    time_de = {p["pid"]: p["time"] for p in jg["jogadores"]}
+    aliados = [p for p in jg["jogadores"] if p["time"] == meu_time]
+    inimigos = [p for p in jg["jogadores"] if p["time"] != meu_time]
+    opo = coach._oponente(jg, eu)
+    meu_nome = an.info(eu["champ"])["nome"]
+    preco = lambda iid: (itens_det.get(iid) or {}).get("preco", 0)
+    nome_item = lambda iid: (itens_det.get(iid) or {}).get("nome") or str(iid)
+    cats_item = lambda iid: set((itens_det.get(iid) or {}).get("categorias", []))
+
+    def lendario(iid):
+        return preco(iid) >= 2200 and "Boots" not in cats_item(iid)
+
+    def pf(minuto, pid):
+        if 0 <= minuto < len(frames):
+            return frames[minuto].get("participantFrames", {}).get(str(pid), {}) or {}
+        return {}
+
+    def cs_em(minuto, pid):
+        f = pf(minuto, pid)
+        return f.get("minionsKilled", 0) + f.get("jungleMinionsKilled", 0)
+
+    pare, mantenha, melhore = [], [], []   # (peso, texto)
+    secoes = []
+    res = "Vitória" if eu["vitoria"] else "Derrota"
+    kda = (eu["k"] + eu["a"]) / max(eu["d"], 1)
+    opo_nome = nome[opo["pid"]] if opo else None
+    secoes.append(("Partida", [
+        f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}) em {int(minutos)} min"
+        + (f", contra {opo_nome}" if opo_nome else "") + ".",
+        f"Seu time: {', '.join(nome[p['pid']] for p in aliados)}.",
+        f"Time deles: {', '.join(nome[p['pid']] for p in inimigos)}."]))
+    if not frames:
+        secoes.append(("Sem linha do tempo", ["O client não entregou a linha do tempo dessa partida; "
+                                              "a análise fica só com os números finais."]))
+
+    # ------------------------------------------------ 1. lane minuto a minuto
+    if frames and opo:
+        linhas = []
+        marcos = [m for m in (3, 5, 7, 10, 12, 14, 17, 20, 25, 30, 35) if m < len(frames)]
+        for m in marcos:
+            a, b = pf(m, eu["pid"]), pf(m, opo["pid"])
+            dc, dg = cs_em(m, eu["pid"]) - cs_em(m, opo["pid"]), a.get("totalGold", 0) - b.get("totalGold", 0)
+            dl = a.get("level", 0) - b.get("level", 0)
+            linhas.append(f"{m} min: {cs_em(m, eu['pid'])} CS ({dc:+d}), ouro {dg:+,}, nível {a.get('level', '?')}"
+                          + (f" ({dl:+d})" if dl else "") + ".")
+        # onde a lane virou: maior variação de ouro em 2 minutos até os 15
+        viradas = []
+        for m in range(2, min(15, len(frames))):
+            d_ant = pf(m - 2, eu["pid"]).get("totalGold", 0) - pf(m - 2, opo["pid"]).get("totalGold", 0)
+            d_ag = pf(m, eu["pid"]).get("totalGold", 0) - pf(m, opo["pid"]).get("totalGold", 0)
+            viradas.append((d_ag - d_ant, m))
+        if viradas:
+            pior, melhor = min(viradas), max(viradas)
+            if pior[0] <= -350:
+                linhas.append(f"Pior momento da lane: entre {pior[1] - 2} e {pior[1]} min você perdeu "
+                              f"{-pior[0]:,} de ouro de vantagem pro {opo_nome}.")
+            if melhor[0] >= 350:
+                linhas.append(f"Melhor momento da lane: entre {melhor[1] - 2} e {melhor[1]} min você abriu "
+                              f"{melhor[0]:,} de ouro de vantagem.")
+        # quem chegou no 2 e no 6 primeiro
+        for nv in (2, 6):
+            meu_t = next((m for m in range(len(frames)) if pf(m, eu["pid"]).get("level", 0) >= nv), None)
+            opo_t = next((m for m in range(len(frames)) if pf(m, opo["pid"]).get("level", 0) >= nv), None)
+            if meu_t is not None and opo_t is not None and meu_t != opo_t:
+                linhas.append(f"Nível {nv}: {'você chegou primeiro' if meu_t < opo_t else 'o ' + opo_nome + ' chegou primeiro'}"
+                              f" (no minuto {min(meu_t, opo_t)}).")
+        secoes.append((f"1. Lane contra {opo_nome}, minuto a minuto", linhas))
+        if len(frames) > 14:
+            d14 = pf(14, eu["pid"]).get("totalGold", 0) - pf(14, opo["pid"]).get("totalGold", 0)
+            if d14 >= 700:
+                mantenha.append((3, f"Ganhou a lane: {d14:+,} de ouro sobre o {opo_nome} aos 14 min."))
+            elif d14 <= -700:
+                pare.append((3, f"Saiu da lane {d14:,} de ouro atrás do {opo_nome} aos 14 min. Veja nas mortes "
+                                "abaixo onde isso aconteceu e jogue pro farm nesse matchup."))
+
+    # ------------------------------------------------ 2. cada morte
+    lutas = []  # agrupa abates com até 15 s de diferença
+    for ev in sorted((e for e in eventos if e.get("type") == "CHAMPION_KILL"), key=lambda e: e.get("timestamp", 0)):
+        if lutas and ev["timestamp"] - lutas[-1][-1]["timestamp"] <= 15000:
+            lutas[-1].append(ev)
+        else:
+            lutas.append([ev])
+    mortes = [e for e in eventos if e.get("type") == "CHAMPION_KILL" and e.get("victimId") == eu["pid"]]
+    obj_eventos = [e for e in eventos if e.get("type") in ("ELITE_MONSTER_KILL", "BUILDING_KILL")]
+    linhas_m, tipos = [], {}
+    for ev in mortes:
+        t = ev.get("timestamp", 0)
+        m = int(t // 60000)
+        n_ini = 1 + len(ev.get("assistingParticipantIds") or [])
+        assassino = nome.get(ev.get("killerId"), "torre/minion")
+        onde = _regiao(ev.get("position"), meu_time)
+        bolso = pf(m, eu["pid"]).get("currentGold", 0)
+        nv_eu, nv_ele = pf(m, eu["pid"]).get("level", 0), pf(m, ev.get("killerId")).get("level", 0)
+        luta = next((l for l in lutas if ev in l), [ev])
+        primeiro = len(luta) >= 3 and luta[0] is ev
+        depois = [o for o in obj_eventos if 0 < o.get("timestamp", 0) - t <= 90000
+                  and time_de.get(o.get("killerId")) != meu_time and o.get("killerId") in time_de]
+        txt = f"{_mm(t)} — morreu pro {assassino}"
+        txt += " sozinho contra ele" if n_ini == 1 else f" ({n_ini} inimigos)"
+        txt += f", {onde}"
+        if nv_ele - nv_eu >= 2:
+            txt += f", {nv_ele - nv_eu} níveis abaixo dele"
+        if bolso >= 1200:
+            txt += f", com {bolso:,} de ouro no bolso"
+        if primeiro:
+            txt += ", primeiro a cair na luta"
+        if depois:
+            o = depois[0]
+            alvo = {"DRAGON": "o dragão", "BARON_NASHOR": "o Barão", "RIFTHERALD": "o Arauto",
+                    "HORDE": "os Vastilarvas"}.get(o.get("monsterType"), "uma torre")
+            txt += f"; logo depois eles pegaram {alvo}"
+        # lição
+        if m < 14 and n_ini >= 3:
+            tipo, licao = "gank", "Na lane, olhe o minimapa a cada wave; sem visão no rio, jogue atrás da wave."
+        elif "selva deles" in onde or "do lado deles" in onde:
+            tipo, licao = "fundo", "ADC não entra na selva/lado deles sem visão e sem o time na frente."
+        elif primeiro:
+            tipo, licao = "primeiro", "Na luta, você estava na frente: deixe a frontline entrar primeiro e bata no mais perto."
+        elif n_ini == 1 and m < 14:
+            tipo, licao = "1x1", f"Troca ruim contra {assassino}: respeite o pico dele (nível/item) e o cooldown das skills."
+        elif m >= 14 and n_ini <= 2 and ("bot lane" in onde or "topo" in onde or "meio" in onde):
+            tipo, licao = "sozinho", "Farmando sozinho no meio do jogo: só vá pra lane do lado se souber onde estão os 5 deles."
+        else:
+            tipo, licao = "luta", "Morte em luta: confira se dava pra ficar mais atrás batendo no mais perto."
+        if bolso >= 1200:
+            tipos["bolso"] = tipos.get("bolso", 0) + 1
+        tipos[tipo] = tipos.get(tipo, 0) + 1
+        linhas_m.append(txt + ". " + licao)
+    if linhas_m:
+        secoes.append((f"2. Suas {len(mortes)} mortes, uma por uma", linhas_m))
+    if tipos.get("bolso", 0) >= 2:
+        pare.append((4, f"Morrer com ouro no bolso ({tipos['bolso']}x com 1.200+). Antes de lutar ou avançar sem visão, "
+                        "volte e gaste: item fechado ganha a luta, ouro no bolso some."))
+    if tipos.get("gank", 0) >= 2:
+        pare.append((4, f"Tomar gank na lane ({tipos['gank']}x com 3+ inimigos antes dos 14 min). Quando o jungle "
+                        "deles some do mapa ou a sua sentinela do rio acaba, recue pra trás da wave."))
+    if tipos.get("fundo", 0) >= 1:
+        pare.append((4, f"Morrer no lado deles do mapa ({tipos['fundo']}x). ADC sem visão na selva deles é abate de graça."))
+    if tipos.get("primeiro", 0) >= 2:
+        pare.append((4, f"Ser o primeiro a cair nas lutas ({tipos['primeiro']}x). Posicione atrás da sua frontline "
+                        "e guarde o flash pra quem pular em você."))
+    if tipos.get("sozinho", 0) >= 2:
+        pare.append((3, f"Morrer sozinho farmando no meio do jogo ({tipos['sozinho']}x). Lane do lado só com visão "
+                        "ou sabendo onde eles estão."))
+    if tipos.get("1x1", 0) >= 2:
+        pare.append((3, f"Perder trocas 1x1 na lane ({tipos['1x1']}x). Respeite os picos de poder do oponente."))
+    if eu["d"] <= 3 and minutos >= 20:
+        mantenha.append((3, f"Morreu só {eu['d']}x: seu posicionamento te manteve vivo."))
+
+    # ------------------------------------------------ 3. lutas do jogo
+    linhas_l, ausente, boas = [], 0, 0
+    for luta in lutas:
+        if len(luta) < 3:
+            continue
+        t0 = luta[0]["timestamp"]
+        nossos = sum(1 for e in luta if time_de.get(e.get("killerId")) == meu_time)
+        deles = len(luta) - nossos
+        part = [e for e in luta if e.get("killerId") == eu["pid"] or eu["pid"] in (e.get("assistingParticipantIds") or [])]
+        morri = any(e.get("victimId") == eu["pid"] for e in luta)
+        onde = _regiao(luta[0].get("position"), meu_time)
+        if part or morri:
+            papel = (f"você participou de {len(part)} abate{'s' if len(part) != 1 else ''}" if part else "você não pegou abate")
+            papel += " e morreu" if morri else " e sobreviveu"
+            if part and not morri and nossos > deles:
+                boas += 1
+        else:
+            m = int(t0 // 60000)
+            pos = pf(m, eu["pid"]).get("position")
+            lp = luta[0].get("position") or {}
+            longe = pos and lp and _dist((pos["x"], pos["y"]), (lp.get("x", 0), lp.get("y", 0))) > 3500
+            papel = f"você ficou de fora ({_regiao(pos, meu_time)})" if longe else "você estava perto mas não entrou"
+            ausente += 1
+        linhas_l.append(f"{_mm(t0)} {onde}: {nossos} × {deles} pra {'nós' if nossos > deles else 'eles' if deles > nossos else 'ninguém'} — {papel}.")
+    if linhas_l:
+        secoes.append(("3. Lutas grandes (3+ abates)", linhas_l))
+        if ausente >= 2:
+            pare.append((4, f"Ficar de fora das lutas ({ausente} lutas grandes sem você). Quando o objetivo vai nascer, "
+                            "termine a wave e ande com o time."))
+        if boas >= 2:
+            mantenha.append((3, f"Lutou bem: {boas} lutas ganhas com abates seus e sem morrer."))
+
+    # ------------------------------------------------ 4. farm por fase
+    if frames:
+        linhas_f = []
+        fases = [(0, 14, "lane (0–14)"), (14, 25, "meio de jogo (14–25)"), (25, len(frames) - 1, "fim (25+)")]
+        ritmos = []
+        for a, b, rot in fases:
+            if b <= a or a >= len(frames):
+                continue
+            b = min(b, len(frames) - 1)
+            ritmo = (cs_em(b, eu["pid"]) - cs_em(a, eu["pid"])) / max(b - a, 1)
+            ritmos.append(ritmo)
+            linhas_f.append(f"{rot[0].upper() + rot[1:]}: {ritmo:.1f} CS/min.")
+        if len(ritmos) >= 2 and ritmos[0] - ritmos[1] >= 1.0:
+            melhore.append((2, f"Seu farm caiu depois da lane ({ritmos[0]:.1f} → {ritmos[1]:.1f} CS/min). "
+                               "No meio do jogo, a wave do lado é ouro garantido entre um objetivo e outro."))
+        # buracos de farm: 3 minutos seguidos com menos de 12 CS, vivo, depois dos 14
+        mortes_min = {int(e["timestamp"] // 60000) for e in mortes}
+        buracos, m = [], 14
+        while m + 3 < len(frames):
+            if cs_em(m + 3, eu["pid"]) - cs_em(m, eu["pid"]) < 12 and not mortes_min & set(range(m, m + 3)):
+                buracos.append(m)
+                m += 3
+            else:
+                m += 1
+        for m in buracos[:4]:
+            linhas_f.append(f"Do {m} ao {m + 3} min: só {cs_em(m + 3, eu['pid']) - cs_em(m, eu['pid'])} CS, vivo. "
+                            f"Onde você estava: {_regiao(pf(m + 1, eu['pid']).get('position'), meu_time)}.")
+        if len(frames) > 10:
+            cs10 = cs_em(10, eu["pid"])
+            linhas_f.append(f"Aos 10 min: {cs10} CS de ~107 possíveis ({cs10 / 107:.0%}).")
+            if cs10 >= R["cs10"]["otimo"]:
+                mantenha.append((3, f"Farm de lane excelente: {cs10} CS aos 10 min."))
+            elif cs10 < R["cs10"]["baixo"]:
+                melhore.append((3, f"Farm de lane: {cs10} CS aos 10 min (meta 70+). Last hit primeiro, troca depois."))
+            elif cs10 < R["cs10"]["bom"]:
+                melhore.append((2, f"Farm de lane quase lá: {cs10} CS aos 10 min (bom é 70+, ótimo 80+)."))
+        if len(buracos) >= 2:
+            pare.append((3, f"Parar de farmar no meio do jogo ({len(buracos)} trechos de 3 min com quase nada de CS). "
+                            "Entre um objetivo e outro, pegue a wave mais perto."))
+        secoes.append(("4. Farm", linhas_f))
+
+    # ------------------------------------------------ 5. compras, tempo de item e ouro parado
+    if frames:
+        linhas_c = []
+        compras = sorted((e for e in eventos if e.get("type") == "ITEM_PURCHASED" and e.get("participantId") == eu["pid"]),
+                         key=lambda e: e["timestamp"])
+        desfeitos = {(e.get("beforeId"), e.get("timestamp")) for e in eventos if e.get("type") == "ITEM_UNDO"
+                     and e.get("participantId") == eu["pid"]}
+        meus_lend = [(e["timestamp"], e["itemId"]) for e in compras if lendario(e.get("itemId"))]
+        opo_lend = [(e["timestamp"], e["itemId"]) for e in eventos if e.get("type") == "ITEM_PURCHASED"
+                    and opo and e.get("participantId") == opo["pid"] and lendario(e.get("itemId"))]
+        metas = [11, 19, 26]
+        for i, (t, iid) in enumerate(meus_lend[:5]):
+            linha = f"{i + 1}º item: {nome_item(iid)} aos {_mm(t)}"
+            if i < len(opo_lend):
+                linha += f" (o {opo_nome} fechou o {i + 1}º aos {_mm(opo_lend[i][0])})"
+            linhas_c.append(linha + ".")
+        if meus_lend:
+            t1 = meus_lend[0][0] / 60000
+            if t1 <= metas[0]:
+                mantenha.append((2, f"1º item rápido ({nome_item(meus_lend[0][1])} aos {_mm(meus_lend[0][0])})."))
+            elif t1 <= 14:
+                melhore.append((1, f"1º item aos {_mm(meus_lend[0][0])}: dá pra fechar até os 11–12 min com farm melhor."))
+            elif t1 > 14:
+                melhore.append((3, f"1º item demorou ({_mm(meus_lend[0][0])}; o bom é até 11–12 min). Farm na lane e "
+                                   "backs na hora certa aceleram."))
+        botas = next((e for e in compras if "Boots" in cats_item(e.get("itemId")) and preco(e.get("itemId")) > 300), None)
+        if botas:
+            linhas_c.append(f"Botas evoluídas: {nome_item(botas['itemId'])} aos {_mm(botas['timestamp'])}.")
+        controles = sum(1 for e in compras if e.get("itemId") == 2055)
+        linhas_c.append(f"Sentinelas de controle compradas: {controles}.")
+        # núcleo recomendado x o que você fez
+        info_eu = an.info(eu["champ"])
+        nuc = (regras.get("nucleo") or {}).get(an.perfis.get(info_eu["chave"], {}).get("nome", ""), [])
+        if nuc and meus_lend:
+            certos = {e["padrao"] for e in nuc} | {e.get("alternativo") for e in nuc}
+            fora = [nome_item(iid) for _, iid in meus_lend[:3] if iid not in certos]
+            if fora:
+                linhas_c.append(f"Fora do núcleo do patch: {', '.join(fora)} (núcleo: "
+                                + " → ".join(nome_item(e["padrao"]) for e in nuc) + ").")
+        # ouro parado: 2+ minutos seguidos com 1.500+ no bolso, vivo
+        parado, seq = [], []
+        for m in range(1, len(frames)):
+            if pf(m, eu["pid"]).get("currentGold", 0) >= 1500:
+                seq.append(m)
+            else:
+                if len(seq) >= 2:
+                    parado.append((seq[0], seq[-1], max(pf(x, eu["pid"]).get("currentGold", 0) for x in seq)))
+                seq = []
+        if len(seq) >= 2:
+            parado.append((seq[0], seq[-1], max(pf(x, eu["pid"]).get("currentGold", 0) for x in seq)))
+        for a, b, g in parado[:4]:
+            linhas_c.append(f"Ouro parado: do {a} ao {b} min com até {g:,} no bolso.")
+        if len(parado) >= 2 or any(b - a >= 3 for a, b, _ in parado):
+            pare.append((3, f"Ficar com ouro parado ({len(parado)} vez{'es' if len(parado) > 1 else ''} com 1.500+ "
+                            "por 2 min ou mais). Ouro só vira força quando vira item: volte depois da wave."))
+        if controles == 0 and minutos >= 20:
+            pare.append((2, "Jogar sem sentinela de controle (nenhuma na partida). Uma por back, no rio ou no arbusto da lane."))
+        elif controles >= 3:
+            mantenha.append((1, f"Comprou {controles} sentinelas de controle."))
+        # itens de situação x o que eles fecharam
+        armadura = sum(1 for p in inimigos for iid in p["itens"] if iid and lendario(iid) and "Armor" in cats_item(iid))
+        pen = any("ArmorPenetration" in cats_item(i) and lendario(i) for i in eu["itens"] if i)
+        if armadura >= 3 and not pen and an.info(eu["champ"])["dano"] != "AP":
+            melhore.append((3, f"Eles terminaram com {armadura} itens de armadura e você sem penetração (Dominik/Sussurro)."))
+        secoes.append(("5. Compras e ouro", linhas_c))
+
+    # ------------------------------------------------ 6. objetivos
+    linhas_o, longe_obj = [], 0
+    for e in sorted(obj_eventos, key=lambda e: e.get("timestamp", 0)):
+        if e.get("type") != "ELITE_MONSTER_KILL":
+            continue
+        t = e.get("timestamp", 0)
+        m = int(t // 60000)
+        quem = "nós" if time_de.get(e.get("killerId")) == meu_time else "eles"
+        alvo = {"DRAGON": "Dragão", "BARON_NASHOR": "Barão", "RIFTHERALD": "Arauto", "HORDE": "Vastilarvas",
+                "ATAKHAN": "Atakhan"}.get(e.get("monsterType"), e.get("monsterType", "objetivo"))
+        morto = any(0 <= t - x["timestamp"] <= 30000 + 2000 * m for x in mortes)
+        pos = pf(m, eu["pid"]).get("position")
+        local = DRAGAO_POS if alvo == "Dragão" else BARAO_POS if alvo in ("Barão", "Arauto", "Atakhan") else None
+        perto = pos and local and _dist((pos.get("x", 0), pos.get("y", 0)), local) <= 4000
+        situacao = "você estava morto" if morto else "você estava lá" if perto else f"você estava longe ({_regiao(pos, meu_time)})"
+        if alvo in ("Dragão", "Barão") and not morto and not perto:
+            longe_obj += 1
+        linhas_o.append(f"{_mm(t)} — {alvo} pra {quem}; {situacao}.")
+    torres = [e for e in obj_eventos if e.get("type") == "BUILDING_KILL"]
+    minhas_t = sum(1 for e in torres if e.get("killerId") == eu["pid"] or eu["pid"] in (e.get("assistingParticipantIds") or []))
+    linhas_o.append(f"Estruturas: você participou de {minhas_t} de {sum(1 for e in torres if time_de.get(e.get('killerId')) == meu_time)} "
+                    f"derrubadas pelo seu time; {st.get('damageDealtToTurrets', 0):,} de dano em estruturas.")
+    if linhas_o:
+        secoes.append(("6. Objetivos", linhas_o))
+    if longe_obj >= 2:
+        pare.append((3, f"Estar longe nos dragões/Barão ({longe_obj}x vivo e longe). Um minuto antes, empurre a "
+                        "wave e vá pro rio com o time."))
+
+    # ------------------------------------------------ 7. dano, visão e números finais
+    dano_time = sum(p["dano"] for p in aliados) or 1
+    parte = eu["dano"] / dano_time
+    rank = sorted(aliados, key=lambda p: -p["dano"]).index(eu) + 1
+    kp = (eu["k"] + eu["a"]) / max(sum(p["k"] for p in aliados), 1)
+    recebido = eu["dano_recebido"] / max(sum(p["dano_recebido"] for p in aliados), 1)
+    linhas_d = [
+        f"Dano em campeões: {eu['dano']:,} ({parte:.0%} do time, {rank}º do time, {eu['dano'] / minutos:,.0f}/min).",
+        f"Físico {st.get('physicalDamageDealtToChampions', 0):,} · mágico {st.get('magicDamageDealtToChampions', 0):,} "
+        f"· verdadeiro {st.get('trueDamageDealtToChampions', 0):,}.",
+        f"Dano por ouro: {eu['dano'] / max(eu['ouro'], 1):.2f}. Participação nos abates: {kp:.0%}.",
+        f"Dano recebido: {eu['dano_recebido']:,} ({recebido:.0%} do time); mitigado: {st.get('damageSelfMitigated', 0):,}; "
+        f"cura: {st.get('totalHeal', 0):,}.",
+        f"Maior tempo vivo: {_mm(st.get('longestTimeSpentLiving', 0) * 1000)}. Maior sequência: {st.get('largestKillingSpree', 0)}; "
+        f"maior multi-abate: {st.get('largestMultiKill', 0)}.",
+        f"Visão: {eu['visao']} ({eu['visao'] / minutos:.1f}/min), {eu['sentinelas']} sentinelas, "
+        f"{eu['sentinelas_mortas']} destruídas.",
+    ]
+    if opo:
+        linhas_d.append(f"{opo_nome}: {opo['k']}/{opo['d']}/{opo['a']}, {opo['dano']:,} de dano, {opo['cs']} CS, "
+                        f"{opo['ouro']:,} de ouro.")
+    secoes.append(("7. Dano, visão e números", linhas_d))
+    if parte >= R["dano_time"]["otimo"]:
+        mantenha.append((3, f"Carregou no dano: {parte:.0%} do time ({rank}º)."))
+    elif parte < R["dano_time"]["baixo"] or rank >= 4:
+        melhore.append((3, f"Dano baixo: {parte:.0%} do time ({rank}º). Fique vivo na luta batendo no mais perto, "
+                           "do alcance máximo."))
+    if kp >= R["kp"]["bom"]:
+        mantenha.append((2, f"Participou de {kp:.0%} dos abates do time."))
+    elif kp < R["kp"]["baixo"] and minutos >= 20:
+        melhore.append((2, f"Participação baixa ({kp:.0%} dos abates): esteja nas lutas dos objetivos."))
+    if eu["visao"] / minutos < R["visao_min"]["baixo"]:
+        melhore.append((1, f"Visão baixa ({eu['visao']}): use o trinket sempre que estiver pronto."))
+    cs_min = eu["cs"] / minutos
+    if cs_min >= R["cs_min"]["bom"]:
+        mantenha.append((2, f"Farm do jogo todo: {cs_min:.1f} CS/min."))
+    elif cs_min < R["cs_min"]["baixo"]:
+        melhore.append((3, f"Farm do jogo todo: {cs_min:.1f} CS/min (meta 7+)."))
+
+    # ------------------------------------------------ veredito
+    pare.sort(key=lambda x: -x[0])
+    mantenha.sort(key=lambda x: -x[0])
+    melhore.sort(key=lambda x: -x[0])
+    veredito = []
+    if pare:
+        veredito.append(("🛑 PARE IMEDIATAMENTE", [t for _, t in pare[:5]]))
+    if mantenha:
+        veredito.append(("✅ MANTENHA", [t for _, t in mantenha[:5]]))
+    if melhore:
+        veredito.append(("📈 MELHORE", [t for _, t in melhore[:5]]))
+    secoes = secoes[:1] + veredito + secoes[1:]
+    fala = f"Análise detalhada da {res.lower()} de {an.falar_nome(an.info(eu['champ'])['chave'])}."
+    if pare:
+        fala += " Pare imediatamente: " + pare[0][1].split(".")[0].split(" (")[0].lower() + "."
+    if mantenha:
+        fala += " Mantenha: " + mantenha[0][1].split(":")[0].split(" (")[0].lower() + "."
+    secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
+    return {"titulo": f"Análise detalhada — {res} de {meu_nome} ({eu['k']}/{eu['d']}/{eu['a']})",
+            "secoes": secoes, "fala": fala, "id": jg["id"]}
