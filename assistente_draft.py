@@ -996,6 +996,26 @@ class Voz:
         prazo = validade if validade is not None else (25 if prioridade <= 1 else 12)
         self.fila.put((prioridade, seq, time.time() + prazo, texto))
 
+    def ler(self, titulo, secoes, so=None):
+        """Lê um relatório em voz alta, seção por seção, item por item (na ordem).
+        so: só as seções cujo título contém um desses textos (ex.: o veredito)."""
+        partes = [titulo] if titulo else []
+        for t, linhas in secoes:
+            if so and not any(x in t for x in so):
+                continue
+            partes.append(t.strip(" .") + ".")
+            partes += list(linhas)
+        for parte in partes:
+            self.falar(cm.para_fala(parte), 3, validade=1800)
+
+    def parar(self):
+        """Esvazia a fila (a frase que já está saindo termina)."""
+        try:
+            while True:
+                self.fila.get_nowait()
+        except queue.Empty:
+            pass
+
     def _loop(self):
         while True:
             prio, _, prazo, texto = self.fila.get()
@@ -1267,6 +1287,10 @@ class Janela:
         self.btn_analisar = tk.Button(self.acoes, text="Analisar agora", command=self.pedir_analise, bd=0,
                                       padx=8, bg="#2a3546", fg="#e8c96b", activebackground="#34425a",
                                       font=("Segoe UI", 8, "bold"))
+        self.btn_ler = tk.Button(self.acoes, text="🔊 Ler", command=self.ler_em_voz, bd=0, padx=8,
+                                 bg="#2a3546", fg="#dfe6ee", activebackground="#34425a", font=("Segoe UI", 8))
+        self.btn_parar = tk.Button(self.acoes, text="⏹", command=lambda: self.voz.parar(), bd=0, padx=6,
+                                   bg="#2a3546", fg="#dfe6ee", activebackground="#34425a", font=("Segoe UI", 8))
         self.btn_pasta = tk.Button(self.acoes, text="Abrir pasta", command=self.abrir_pasta, bd=0, padx=8,
                                    bg="#2a3546", fg="#dfe6ee", activebackground="#34425a", font=("Segoe UI", 8))
         self.btn_detalhada = tk.Button(self.acoes, text="Análise detalhada", command=self.pedir_detalhada, bd=0,
@@ -1301,6 +1325,8 @@ class Janela:
         self.btn_analisar.pack_forget()
         self.btn_pasta.pack_forget()
         self.btn_detalhada.pack_forget()
+        self.btn_ler.pack_forget()
+        self.btn_parar.pack_forget()
         self.arquivo_aberto = None
         self.btn_pasta.config(text="Abrir pasta")
         if nome == "Agora":
@@ -1310,6 +1336,8 @@ class Janela:
         if nome == "Histórico":
             self.btn_analisar.pack(side="left")
             self.btn_pasta.pack(side="left", padx=6)
+            self.btn_ler.pack(side="left")
+            self.btn_parar.pack(side="left", padx=(4, 0))
             arq = self._arquivos("relatorios", lambda f: f.endswith("_historico.txt"))
             if arq:
                 self._desenhar("Análise do histórico — " + self._data_arquivo(arq[0]), self._ler_relatorio(arq[0]))
@@ -1320,6 +1348,8 @@ class Janela:
         else:
             self.btn_detalhada.pack(side="left")
             self.btn_pasta.pack(side="left", padx=6)
+            self.btn_ler.pack(side="left")
+            self.btn_parar.pack(side="left", padx=(4, 0))
             self.lista.pack(fill="x", padx=8, pady=(4, 0), before=self.txt)
             self._preencher_partidas()
 
@@ -1502,7 +1532,16 @@ class Janela:
         if self.aba == "Agora":
             self._desenhar(fase, secoes)
 
+    def ler_em_voz(self):
+        """Lê em voz alta tudo o que está na tela (análise, histórico ou log)."""
+        fase, secoes = self.exibido
+        self.voz.parar()
+        if not getattr(self.voz, "ativa", False):
+            return
+        self.voz.ler(fase, secoes)
+
     def _desenhar(self, fase, secoes):
+        self.exibido = (fase, secoes)
         self.fase.config(text=fase)
         self.txt.config(state="normal")
         self.txt.delete("1.0", "end")
@@ -1688,8 +1727,10 @@ def trabalhador(args, cfg, regras, saida, voz):
                             "O client não tem mais essa partida (ele guarda só as ~20 mais recentes)."])]}
                     caminho = coach.salvar_txt(rel, f"detalhada_{gid}.txt")
                     args.det_prontos.put((caminho, gid))
-                    if rel.get("fala"):
-                        voz.falar(cm.para_fala(rel["fala"]), 3, validade=900)
+                    if cfg.get("detalhada_ler_tudo", False):
+                        voz.ler(rel["titulo"], rel["secoes"])
+                    else:  # o veredito inteiro: PARE, MANTENHA e MELHORE, item por item
+                        voz.ler(rel["titulo"], rel["secoes"], so=("PARE", "MANTENHA", "MELHORE"))
                 marca_hist = os.path.join(PASTA, "historico_analisado_em.txt")
                 pedido = getattr(args, "pedido_hist", None)
                 agora_pedido = bool(pedido and pedido.is_set())   # botão "Analisar agora" da aba Histórico

@@ -123,6 +123,9 @@ o primeiro a cair, o que eles pegaram depois), cada luta grande (se você estava
 os buracos de farm, tempo de cada item contra o do oponente, ouro parado, sentinelas de controle, objetivos
 (onde você estava em cada dragão/Barão), dano e visão. No topo: PARE IMEDIATAMENTE, MANTENHA e MELHORE.
 Fica salva (⭐ na lista) em relatorios\detalhada_<partida>.txt; "Abrir em tela grande" abre no Bloco de Notas.
+Quando fica pronta, ela lê em voz alta o veredito inteiro (PARE, MANTENHA e MELHORE, item por item).
+"🔊 Ler" lê tudo o que está na tela (a análise inteira, o histórico ou um log); "⏹" para a leitura.
+Pra ela ler a análise detalhada inteira sozinha: "detalhada_ler_tudo": true no config.json.
 O client guarda só as ~20 partidas mais recentes: as mais antigas não dá pra analisar de novo.
 
 É PERMITIDO?
