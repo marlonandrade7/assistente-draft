@@ -743,10 +743,43 @@ class Analise:
                     if pros:
                         frase += ", " + pros[0]
                     out["falas"].append(("pick", frase, top))
-            if minha and e["eu"]["intencao"] and minha["chave"] in self.perfis:
-                for pts, chave, pros, contras in ranking:
-                    if chave == minha["chave"] and contras:
-                        out["secoes"].append(("Sobre o seu hover", [f"{minha['nome']}: " + "; ".join(contras)]))
+            # seu hover (blind/planejamento ou na sua vez): confirma se encaixa, ou manda trocar NA HORA
+            if ranking and minha and minha["chave"] in self.perfis:
+                meu = next((r for r in ranking if r[1] == minha["chave"]), None)
+                alt = next((r for r in ranking if r[1] != minha["chave"]), None)
+                nome_h = self.falar_nome(minha["chave"])
+                frase, ident, linhas_h = None, None, []
+
+                def razao(r):  # pra voz: o motivo do JOGO vale mais que "tier S no patch"
+                    jogo = [p for p in r[2] if not p.startswith("tier")]
+                    return (jogo or r[2] or [""])[0]
+                if meu is None and alt:  # banido ou pego por alguém
+                    frase = f"{nome_h} não tá mais disponível. Melhor agora: {self.falar_nome(alt[1])}" \
+                            + (f", {razao(alt)}" if alt[2] else "")
+                    ident = f"indisp-{minha['chave']}-{alt[1]}"
+                    linhas_h.append(f"{minha['nome']} foi banido ou escolhido: vá de {self.nome(alt[1])}.")
+                elif meu and alt:
+                    perde = [c for c in meu[3] if c.startswith("perde a lane")]
+                    gap = alt[0] - meu[0]
+                    if perde or gap >= 4:
+                        problema = perde[0] if perde else (meu[3][0] if meu[3] else "outro encaixa bem melhor")
+                        frase = (f"Troca o {nome_h}! {problema[0].upper() + problema[1:]}. Melhor pra esse jogo: "
+                                 f"{self.falar_nome(alt[1])}" + (f", {razao(alt)}" if alt[2] else ""))
+                        ident = f"troca-{minha['chave']}-{alt[1]}-{problema}"
+                        linhas_h.append(f"⚠ Troque o {minha['nome']}: {problema}. Melhor: {self.nome(alt[1])}"
+                                        + (f" ({'; '.join(alt[2])})" if alt[2] else "") + ".")
+                    else:
+                        motivo = razao(meu) or "encaixa bem"
+                        frase = f"Seu {nome_h} tá bom pra esse jogo, {motivo}"
+                        ident = f"ok-{minha['chave']}"
+                        linhas_h.append(f"✓ {minha['nome']} encaixa: " + ("; ".join(meu[2]) or "sem problema no draft")
+                                        + (f" (atenção: {'; '.join(meu[3])})" if meu[3] else "") + ".")
+                if linhas_h:
+                    out["secoes"].insert(0, (f"Seu pick: {minha['nome']}", linhas_h))
+                if frase:
+                    # com hover, a voz fala do SEU campeão em vez de empurrar outro sem motivo
+                    out["falas"] = [f for f in out["falas"] if f[0] != "pick"]
+                    out["falas"].append(("pick", frase, ident))
 
         # composição inimiga
         if ini_inf:
