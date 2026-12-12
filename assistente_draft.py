@@ -275,7 +275,7 @@ class Analise:
 
     def atualizar_recorde(self):
         """Vitórias/derrotas por campeão, das últimas 60 partidas salvas pelo coach."""
-        self.recorde, self.contra = {}, {}
+        self.recorde, self.contra, self.contra_com = {}, {}, {}
         try:
             with open(os.path.join(PASTA, "historico_partidas.json"), encoding="utf-8") as f:
                 hist = json.load(f)[-60:]
@@ -287,6 +287,9 @@ class Analise:
             if h.get("oponente") and h.get("rota", "atirador") == "atirador":
                 v, d = self.contra.get(h["oponente"], (0, 0))
                 self.contra[h["oponente"]] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
+                par = (h.get("campeao"), h["oponente"])
+                v, d = self.contra_com.get(par, (0, 0))
+                self.contra_com[par] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
 
     def _nome_base(self, chave):
         if chave in self.perfis:
@@ -553,7 +556,7 @@ class Analise:
         return res
 
     # --- sugestão de ban: quem countera mais do seu pool favorito
-    def sugerir_ban(self, ja_banidos):
+    def sugerir_ban(self, ja_banidos, para=None):
         """Quem vale banir PRA VOCÊ: pesa os campeões que você realmente joga (favoritos, os que mais jogou,
         os fortes do patch no seu pool), contra quem você mais perde no seu histórico de verdade e a força
         dele no patch. Nunca sugere quem está em "nao_banir" no config (ex.: você já sabe jogar contra);
@@ -570,6 +573,8 @@ class Analise:
             if peso:
                 foco[c] = peso
         foco = foco or {c: 1.0 for c in self.pool}
+        if para:  # você deixou um campeão em hover: o ban é pra proteger ELE
+            foco = {para: 1.0}
         total = sum(foco.values())
         cand = {}
         for c, peso in foco.items():
@@ -584,7 +589,10 @@ class Analise:
             if x in ja_banidos or x in nao or x in self.favs:
                 continue
             motivos, pts = [], 3 * soma / total
-            if quem:
+            if quem and para:
+                motivos.append(f"ganha a lane do seu {self.match_nome(para)}")
+                pts += 1.0
+            elif quem:
                 principais = sorted(quem, key=lambda c: -foco[c])[:2]
                 motivos.append("countera " + " e ".join(self.match_nome(c) for c in principais)
                                + (f" e mais {len(quem) - 2}" if len(quem) > 2 else ""))
@@ -592,7 +600,10 @@ class Analise:
             pts += (tier - 3) * 0.8
             if tier >= 4:
                 motivos.append(f"tier {'S' if tier == 5 else 'A'} no patch")
-            v, d = self.contra.get(x, (0, 0))   # suas partidas de verdade contra ele
+            # suas partidas de verdade contra ele (com o campeão em hover, se tiver dado)
+            v, d = self.contra_com.get((para, x), (0, 0)) if para else (0, 0)
+            if v + d < 2:
+                v, d = self.contra.get(x, (0, 0))
             if d >= 2 and d > v:
                 pts += min(3.0, 1.5 * (d - v))
                 motivos.insert(0, f"te venceu {d} de {v + d} vezes")
@@ -660,15 +671,28 @@ class Analise:
 
         # ban
         if e["fase"] in ("PLANNING", "BAN_PICK") and (e["fase_acao"] in (None, "ban") and not ini_inf):
-            sug = self.sugerir_ban({i["chave"] for i in bans})
+            # campeão em hover (seu blind/planejamento): o ban protege ele
+            hover = self.info(e["eu"]["id"]) if e["eu"] and e["eu"].get("id") else None
+            para = hover["chave"] if hover and hover["chave"] in self.match else None
+            # nunca sugere banir quem o seu time deixou em hover
+            ja = {i["chave"] for i in bans} | {i["chave"] for i in ali_inf}
+            sug = self.sugerir_ban(ja, para=para)
             if sug:
                 nomes = [self.match_nome(k) for k, m in sug]
-                out["secoes"].append(("Sugestão de ban (a escolha é sua)", [
+                titulo = (f"Ban pro seu {self.match_nome(para)} (a escolha é sua)" if para
+                          else "Sugestão de ban (a escolha é sua)")
+                dica = (["Trocou o hover? O ban muda junto."] if para else
+                        ["Deixe seu campeão em hover no começo que eu ajusto o ban pra ele."]
+                        if not hover else [f"Ainda não tenho os matchups de {hover['nome']}: ban pelo seu pool."])
+                out["secoes"].append((titulo, [
                     f"{self.match_nome(k)}: {', '.join(m) if m else 'forte contra o seu pool'}" for k, m in sug]
-                    + ["Já sabe jogar contra algum? Coloque em \"nao_banir\" no config.json."]))
-                if e["minha_acao"] == "ban":
-                    out["falas"].append(("ban", f"Sugestão de ban: {nomes[0]}"
-                                         + (f", {sug[0][1][0]}" if sug[0][1] else "")))
+                    + dica + ["Já sabe jogar contra algum? Coloque em \"nao_banir\" no config.json."]))
+                if e["minha_acao"] == "ban" or (para and e["fase"] == "PLANNING"):
+                    if para:
+                        frase = f"Já que você vai de {self.falar_nome(para)}, o melhor ban é {nomes[0]}"
+                    else:
+                        frase = f"Sugestão de ban: {nomes[0]}" + (f", {sug[0][1][0]}" if sug[0][1] else "")
+                    out["falas"].append(("ban", frase, f"{para}-{sug[0][0]}"))
 
         if txt_bans:
             out["secoes"].append(("Leitura dos bans deles", txt_bans))

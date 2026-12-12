@@ -15,7 +15,11 @@ O QUE ELE FAZ
   de ADC e mostra o que o time precisa (dano físico/mágico, frontline, engage; de suporte, quais combinam
   com o seu ADC). Em jogo, lê as runas do seu oponente direto, e o coach avalia de acordo com a rota.
 - Lê os bans do time inimigo e deduz o plano deles (ex.: baniram Soraka -> espere poke).
-- Sugere ban na sua vez de banir.
+- Sugere ban na sua vez de banir. Deixe o campeão que você quer jogar em hover no começo (planejamento): ela
+  fala "Já que você vai de Kog'Maw, o melhor ban é X" e mostra 3 opções com o motivo (quem ganha a lane dele,
+  quem te venceu de verdade no seu histórico, força no patch). Trocou o hover, o ban muda junto. Nunca sugere
+  banir quem o seu time deixou em hover. No config.json: "nao_banir": ["Draven"] (quem você já sabe enfrentar)
+  e "ban_preferido": [...] (quem você odeia enfrentar).
 - Depois que você trava: dica de lane (se o ADC deles te countera) e ajuste de build (anti-cura, penetração, Anjo Guardião...).
 - Durante a partida (API oficial do jogo, a mesma info do TAB): lê runas e feitiços do ADC e do suporte deles
   e dá dicas de lane ("Lucian de Pressione o Ataque: não aceite troca longa"), e a cada 15 s olha os itens
