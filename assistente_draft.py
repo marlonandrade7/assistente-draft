@@ -268,10 +268,14 @@ class Analise:
         self.meta = {norm(k): v for k, v in (regras.get("meta") or {}).items() if not k.startswith("_")}
         self.por_meta = cfg.get("prioridade", "meta") == "meta"
         self.sup_confiavel = cfg.get("suporte_confiavel", True)
+        sin = regras.get("sinergias") or {}
+        self.sinergias = [{"lado": lado, "adcs": {norm(a) for a in r["adcs"]}, "com": {norm(c) for c in r["com"]},
+                           "pts": r["pts"], "motivo": r["motivo"]}
+                          for lado in ("aliados", "inimigos") for r in sin.get(lado, [])]
 
     def atualizar_recorde(self):
         """Vitórias/derrotas por campeão, das últimas 60 partidas salvas pelo coach."""
-        self.recorde = {}
+        self.recorde, self.contra = {}, {}
         try:
             with open(os.path.join(PASTA, "historico_partidas.json"), encoding="utf-8") as f:
                 hist = json.load(f)[-60:]
@@ -280,6 +284,9 @@ class Analise:
         for h in hist:
             v, d = self.recorde.get(h.get("campeao"), (0, 0))
             self.recorde[h.get("campeao")] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
+            if h.get("oponente") and h.get("rota", "atirador") == "atirador":
+                v, d = self.contra.get(h["oponente"], (0, 0))
+                self.contra[h["oponente"]] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
 
     def _nome_base(self, chave):
         if chave in self.perfis:
@@ -456,6 +463,14 @@ class Analise:
                     add(1, f"escapa do engage de {gancho[0]}")
             if poke_sup and ("alcance" in tags or "poke" in tags):
                 add(1, f"aguenta o poke de {poke_sup[0]}")
+            # duplas famosas e campeões que atrapalham esse ADC (regras.json -> "sinergias")
+            for regra in self.sinergias:
+                if chave not in regra["adcs"]:
+                    continue
+                alvo = ali["_lista"] if regra["lado"] == "aliados" else ini_inf
+                achou = next((i for i in alvo if i["chave"] in regra["com"]), None)
+                if achou:
+                    add(regra["pts"], regra["motivo"].format(com=achou["nome"]))
             # matchup de lane
             for adv in adcs_inimigos:
                 m = self.match.get(chave, {})
@@ -539,13 +554,57 @@ class Analise:
 
     # --- sugestão de ban: quem countera mais do seu pool favorito
     def sugerir_ban(self, ja_banidos):
-        foco = [c for c in self.pool if c in self.favs] or self.pool
-        cont = {}
-        for c in foco:
-            for inimigo in self.match.get(c, {}).get("perde", ()):
-                cont[inimigo] = cont.get(inimigo, 0) + 1
-        ordem = sorted((v, k) for k, v in cont.items() if k not in ja_banidos and k not in self.favs)
-        return [(k, v) for v, k in reversed(ordem)][:3]
+        """Quem vale banir PRA VOCÊ: pesa os campeões que você realmente joga (favoritos, os que mais jogou,
+        os fortes do patch no seu pool), contra quem você mais perde no seu histórico de verdade e a força
+        dele no patch. Nunca sugere quem está em "nao_banir" no config (ex.: você já sabe jogar contra);
+        "ban_preferido" passa na frente. Devolve [(chave, [motivos])] até 3."""
+        nao = {norm(x) for x in self.cfg.get("nao_banir", [])}
+        sempre = [norm(x) for x in self.cfg.get("ban_preferido", [])]
+        # seus picks prováveis, com peso
+        foco = {}
+        for c in self.pool:
+            v, d = self.recorde.get(c, (0, 0))
+            peso = min(3.0, (v + d) / 2)                        # o quanto você joga ele
+            peso += 1.5 if c in self.favs else 0
+            peso += 0.5 if self.meta.get(c, 3) >= 4 else 0      # forte no patch: você deve pegar
+            if peso:
+                foco[c] = peso
+        foco = foco or {c: 1.0 for c in self.pool}
+        total = sum(foco.values())
+        cand = {}
+        for c, peso in foco.items():
+            for x in self.match.get(c, {}).get("perde", ()):
+                cand.setdefault(x, [0.0, []])
+                cand[x][0] += peso
+                cand[x][1].append(c)
+        for x in sempre:
+            cand.setdefault(x, [0.0, []])
+        notas = []
+        for x, (soma, quem) in cand.items():
+            if x in ja_banidos or x in nao or x in self.favs:
+                continue
+            motivos, pts = [], 3 * soma / total
+            if quem:
+                principais = sorted(quem, key=lambda c: -foco[c])[:2]
+                motivos.append("countera " + " e ".join(self.match_nome(c) for c in principais)
+                               + (f" e mais {len(quem) - 2}" if len(quem) > 2 else ""))
+            tier = self.meta.get(x, 3)
+            pts += (tier - 3) * 0.8
+            if tier >= 4:
+                motivos.append(f"tier {'S' if tier == 5 else 'A'} no patch")
+            v, d = self.contra.get(x, (0, 0))   # suas partidas de verdade contra ele
+            if d >= 2 and d > v:
+                pts += min(3.0, 1.5 * (d - v))
+                motivos.insert(0, f"te venceu {d} de {v + d} vezes")
+            elif v >= d + 2:
+                pts -= 1.5
+                motivos.append(f"você costuma ganhar dele ({v}V {d}D)")
+            if x in sempre:
+                pts += 5
+                motivos.insert(0, "seu ban preferido")
+            notas.append((pts, x, motivos))
+        notas.sort(key=lambda n: -n[0])
+        return [(x, m) for _, x, m in notas[:3]]
 
     def dicas_build(self, minha, ini):
         tipo = "AP" if minha["dano"] == "AP" else "AD"
@@ -603,11 +662,13 @@ class Analise:
         if e["fase"] in ("PLANNING", "BAN_PICK") and (e["fase_acao"] in (None, "ban") and not ini_inf):
             sug = self.sugerir_ban({i["chave"] for i in bans})
             if sug:
-                nomes = [self.match_nome(k) for k, v in sug]
-                out["secoes"].append(("Sugestão de ban", [
-                    f"{self.match_nome(k)}: countera {v} dos seus favoritos" for k, v in sug]))
+                nomes = [self.match_nome(k) for k, m in sug]
+                out["secoes"].append(("Sugestão de ban (a escolha é sua)", [
+                    f"{self.match_nome(k)}: {', '.join(m) if m else 'forte contra o seu pool'}" for k, m in sug]
+                    + ["Já sabe jogar contra algum? Coloque em \"nao_banir\" no config.json."]))
                 if e["minha_acao"] == "ban":
-                    out["falas"].append(("ban", f"Bane o {nomes[0]}"))
+                    out["falas"].append(("ban", f"Sugestão de ban: {nomes[0]}"
+                                         + (f", {sug[0][1][0]}" if sug[0][1] else "")))
 
         if txt_bans:
             out["secoes"].append(("Leitura dos bans deles", txt_bans))

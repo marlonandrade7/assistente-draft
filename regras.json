@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-10",
+ "versao": "2026-12-12",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1506,6 +1506,201 @@
     "alt_quando": [
      "atras"
     ]
+   }
+  ]
+ },
+ "sinergias": {
+  "_sobre": "Duplas famosas que mudam o pick. 'aliados': campeões do SEU time (qualquer rota) que combinam com o ADC; 'inimigos': campeões deles que atrapalham esse ADC além da lane. {com} vira o nome do campeão. Somam pontos na sugestão de pick.",
+  "aliados": [
+   {
+    "adcs": [
+     "Xayah"
+    ],
+    "com": [
+     "Rakan"
+    ],
+    "pts": 2.5,
+    "motivo": "Xayah e Rakan têm combo próprio"
+   },
+   {
+    "adcs": [
+     "Miss Fortune"
+    ],
+    "com": [
+     "Amumu",
+     "Malphite",
+     "Orianna",
+     "Sejuani",
+     "Jarvan IV",
+     "Rell",
+     "Leona",
+     "Wukong",
+     "Galio"
+    ],
+    "pts": 2,
+    "motivo": "CC em área de {com} + o R da Miss Fortune é wombo"
+   },
+   {
+    "adcs": [
+     "Kalista"
+    ],
+    "com": [
+     "Alistar",
+     "Nautilus",
+     "Rell",
+     "Leona",
+     "Thresh",
+     "Blitzcrank",
+     "Tahm Kench"
+    ],
+    "pts": 1.5,
+    "motivo": "o R da Kalista arremessa {com} pra engajar"
+   },
+   {
+    "adcs": [
+     "Samira"
+    ],
+    "com": [
+     "Yasuo",
+     "Yone",
+     "Alistar",
+     "Rell",
+     "Nautilus",
+     "Rakan",
+     "Diana",
+     "Malphite",
+     "Wukong"
+    ],
+    "pts": 1.5,
+    "motivo": "{com} prende ou levanta e a Samira entra de R"
+   },
+   {
+    "adcs": [
+     "Jhin"
+    ],
+    "com": [
+     "Morgana",
+     "Neeko",
+     "Lux",
+     "Zyra",
+     "Leona",
+     "Nautilus",
+     "Sejuani",
+     "Amumu"
+    ],
+    "pts": 1,
+    "motivo": "o CC de {com} segura o alvo pro W e o R do Jhin"
+   },
+   {
+    "adcs": [
+     "Caitlyn"
+    ],
+    "com": [
+     "Lux",
+     "Morgana",
+     "Neeko",
+     "Zyra",
+     "Leona",
+     "Nautilus"
+    ],
+    "pts": 1,
+    "motivo": "armadilha da Caitlyn em quem {com} prender"
+   },
+   {
+    "adcs": [
+     "Varus"
+    ],
+    "com": [
+     "Leona",
+     "Nautilus",
+     "Rell",
+     "Amumu",
+     "Sejuani",
+     "Malphite"
+    ],
+    "pts": 1,
+    "motivo": "o R do Varus encadeia com o CC de {com}"
+   },
+   {
+    "adcs": [
+     "Sivir"
+    ],
+    "com": [
+     "Jarvan IV",
+     "Wukong",
+     "Malphite",
+     "Vi",
+     "Hecarim",
+     "Rakan",
+     "Diana"
+    ],
+    "pts": 1,
+    "motivo": "o R da Sivir acelera o mergulho de {com}"
+   },
+   {
+    "adcs": [
+     "Ashe"
+    ],
+    "com": [
+     "Galio",
+     "Twisted Fate",
+     "Pantheon"
+    ],
+    "pts": 1,
+    "motivo": "a flecha da Ashe abre a chegada de {com}"
+   },
+   {
+    "adcs": [
+     "Kog'Maw",
+     "Twitch",
+     "Jinx",
+     "Aphelios",
+     "Zeri"
+    ],
+    "com": [
+     "Lulu",
+     "Milio",
+     "Yuumi",
+     "Janna",
+     "Orianna"
+    ],
+    "pts": 1,
+    "motivo": "{com} protege e acelera hipercarry"
+   }
+  ],
+  "inimigos": [
+   {
+    "adcs": [
+     "Jhin",
+     "Ashe",
+     "Ezreal",
+     "Caitlyn",
+     "Varus",
+     "Aphelios"
+    ],
+    "com": [
+     "Yasuo",
+     "Braum",
+     "Samira"
+    ],
+    "pts": -1,
+    "motivo": "{com} bloqueia projétil: sua ult e seus tiros rendem menos"
+   },
+   {
+    "adcs": [
+     "Samira",
+     "Nilah",
+     "Draven",
+     "Lucian",
+     "Tristana"
+    ],
+    "com": [
+     "Poppy",
+     "Janna",
+     "Lulu"
+    ],
+    "pts": -1,
+    "motivo": "{com} corta seus pulos e seu all-in"
    }
   ]
  }
