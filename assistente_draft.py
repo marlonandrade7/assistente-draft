@@ -478,9 +478,9 @@ class Analise:
             for adv in adcs_inimigos:
                 m = self.match.get(chave, {})
                 if adv["chave"] in m.get("ganha", ()):
-                    add(2.5, f"ganha a lane do {adv['nome']}")
+                    add(2.5, f"ganha a lane {cm.art(adv['nome'], 'do')} {adv['nome']}")
                 elif adv["chave"] in m.get("perde", ()):
-                    add(-4, f"perde a lane pro {adv['nome']}")
+                    add(-4, f"perde a lane {cm.art(adv['nome'], 'pro')} {adv['nome']}")
             if not adcs_inimigos:
                 if "blind_seguro" in tags:
                     add(1.5, "pick seguro sem ver o ADC deles")
@@ -590,7 +590,8 @@ class Analise:
                 continue
             motivos, pts = [], 3 * soma / total
             if quem and para:
-                motivos.append(f"ganha a lane do seu {self.match_nome(para)}")
+                motivos.append(f"ganha a lane {cm.art(self.match_nome(para), 'do')} {cm.art(self.match_nome(para), 'seu')} "
+                               f"{self.match_nome(para)}")
                 pts += 1.0
             elif quem:
                 principais = sorted(quem, key=lambda c: -foco[c])[:2]
@@ -763,14 +764,14 @@ class Analise:
                     gap = alt[0] - meu[0]
                     if perde or gap >= 4:
                         problema = perde[0] if perde else (meu[3][0] if meu[3] else "outro encaixa bem melhor")
-                        frase = (f"Troca o {nome_h}! {problema[0].upper() + problema[1:]}. Melhor pra esse jogo: "
+                        frase = (f"Troca {cm.art(nome_h)} {nome_h}! {problema[0].upper() + problema[1:]}. Melhor pra esse jogo: "
                                  f"{self.falar_nome(alt[1])}" + (f", {razao(alt)}" if alt[2] else ""))
                         ident = f"troca-{minha['chave']}-{alt[1]}-{problema}"
-                        linhas_h.append(f"⚠ Troque o {minha['nome']}: {problema}. Melhor: {self.nome(alt[1])}"
+                        linhas_h.append(f"⚠ Troque {cm.art(minha['nome'])} {minha['nome']}: {problema}. Melhor: {self.nome(alt[1])}"
                                         + (f" ({'; '.join(alt[2])})" if alt[2] else "") + ".")
                     else:
                         motivo = razao(meu) or "encaixa bem"
-                        frase = f"Seu {nome_h} tá bom pra esse jogo, {motivo}"
+                        frase = f"{cm.art(nome_h, 'Seu')} {nome_h} tá bom pra esse jogo, {motivo}"
                         ident = f"ok-{minha['chave']}"
                         linhas_h.append(f"✓ {minha['nome']} encaixa: " + ("; ".join(meu[2]) or "sem problema no draft")
                                         + (f" (atenção: {'; '.join(meu[3])})" if meu[3] else "") + ".")
@@ -808,8 +809,8 @@ class Analise:
                     linhas.append(f"{adv['nome']} te countera na lane: não troque no nível 1–3, farme perto da torre e jogue pro seu pico.")
                     falas_b.append(f"{adv['nome']} ganha sua lane, jogue seguro no começo")
                 elif adv["chave"] in m.get("ganha", ()):
-                    linhas.append(f"Você ganha a lane do {adv['nome']}: pressione, negue farm e chame o jungle.")
-                    falas_b.append(f"você ganha a lane do {adv['nome']}, pressione")
+                    linhas.append(f"Você ganha a lane {cm.art(adv['nome'], 'do')} {adv['nome']}: pressione, negue farm e chame o jungle.")
+                    falas_b.append(f"você ganha a lane {cm.art(adv['nome'], 'do')} {adv['nome']}, pressione")
             p = self.perfis.get(minha["chave"])
             if p:
                 linhas.append("Dica: " + p["dica"])

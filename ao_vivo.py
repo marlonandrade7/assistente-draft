@@ -13,6 +13,8 @@ import unicodedata
 import sys
 import urllib.request
 
+from coach import art
+
 URL = "https://127.0.0.1:2999/liveclientdata/allgamedata"
 
 RUNAS_PADRAO = [
@@ -69,13 +71,13 @@ SUPRESSAO = {"malzahar","mordekaiser", "skarner", "warwick", "urgot"}
 # itens deles que mudam o seu jogo (pelo nome; vale pt-BR e inglês)
 ITENS_AVISO = [
     {"nomes": ["Presságio de Randuin", "Randuin"], "quando": "crit",
-     "fala": "O {champ} comprou Randuin: seu crítico nele rende menos, bata em outro alvo se der."},
+     "fala": "{O} {champ} comprou Randuin: seu crítico rende menos nesse alvo, bata em outro se der."},
     {"nomes": ["Armadura de Espinhos", "Thornmail"], "quando": "cura",
-     "fala": "O {champ} comprou Armadura de Espinhos: bater nele corta sua cura."},
+     "fala": "{O} {champ} comprou Armadura de Espinhos: bater nesse alvo corta sua cura."},
     {"nomes": ["Coração Congelado", "Frozen Heart"], "quando": "sempre",
-     "fala": "O {champ} comprou Coração Congelado: perto dele seu ataque fica mais lento."},
+     "fala": "{O} {champ} comprou Coração Congelado: perto desse alvo seu ataque fica mais lento."},
     {"nomes": ["Lembrete Mortal", "Mortal Reminder", "Quimiopunk", "Chempunk"], "quando": "cura",
-     "fala": "O {champ} comprou anti-cura: sua cura vai render menos nas lutas."},
+     "fala": "{O} {champ} comprou anti-cura: sua cura vai render menos nas lutas."},
 ]
 # como a voz chama cada item (do jeito que se fala no jogo). Dá pra completar no regras.json -> "apelidos_itens".
 APELIDOS_ITENS = {
@@ -367,7 +369,7 @@ class AoVivo:
         top_res = max(fichas, key=lambda f: f[res])
         if not _tenho(meus_nomes, "penetracao") and (total_res >= 3 or top_res[res] >= 2):
             n = top_res[res]
-            motivo = f"o {top_res['nome']} tem {n} {'itens' if n > 1 else 'item'} de {nome_res}"
+            motivo = f"{art(top_res['nome'])} {top_res['nome']} tem {n} {'itens' if n > 1 else 'item'} de {nome_res}"
             if total_res > n:
                 motivo += f" e o time deles {total_res}"
             pede("pen", 1.5 + total_res * 0.6 + n * 0.5, motivo)
@@ -378,7 +380,7 @@ class AoVivo:
         if not _tenho(meus_nomes, "anticura") and (cura_itens >= 2 or curandeiros and cura_itens >= 1
                                                     or len(curandeiros) >= 2):
             quem = max(fichas, key=lambda f: f["cura"] * 2 + ("cura" in f["ci"]["grupos"]) + f["perigo"] / 5)
-            pede("cura", 1 + cura_itens + len(curandeiros), f"o {quem['nome']} se cura muito")
+            pede("cura", 1 + cura_itens + len(curandeiros), f"{art(quem['nome'])} {quem['nome']} se cura muito")
 
         # 3) quem está carregando o time deles e que tipo de dano ele dá
         ameaca = max(fichas, key=lambda f: f["perigo"])
@@ -386,14 +388,14 @@ class AoVivo:
         if kd >= 3 or (ameaca["lend"] >= 2 and ameaca["perigo"] >= 7):
             urg = 1.5 + kd * 0.5
             if ameaca["dano"] == "AP" and not _tenho(meus_nomes, "resist_magica"):
-                pede("rm", urg, f"o {ameaca['nome']} tá forte e o dano dele é mágico")
+                pede("rm", urg, f"{art(ameaca['nome'])} {ameaca['nome']} tá forte e o dano é mágico")
             elif ameaca["dano"] != "AP" and ("mergulho" in ameaca["ci"]["grupos"] or kd >= 5) \
                     and not _tenho(meus_nomes, "defensivo"):
-                pede("defensivo", urg, f"o {ameaca['nome']} tá forte e vai em você")
+                pede("defensivo", urg, f"{art(ameaca['nome'])} {ameaca['nome']} tá forte e vai em você")
         # ult de supressão nas mãos de alguém que está bem
         for f in fichas:
             if f["ci"]["chave"] in SUPRESSAO and f["k"] - f["d"] >= 2 and not _tenho(meus_nomes, "qss"):
-                pede("qss", 2 + (f["k"] - f["d"]) * 0.4, f"a ult do {f['nome']} te prende e só a "
+                pede("qss", 2 + (f["k"] - f["d"]) * 0.4, f"a ult {art(f['nome'], 'do')} {f['nome']} te prende e só a "
                      + ("Zhonya" if sou_ap else "Mercurial") + " escapa")
         # você morrendo demais: QUEM está te matando decide o item (a pergunta "do que eu preciso?")
         sc_eu = eu.get("scores") or {}
@@ -414,7 +416,7 @@ class AoVivo:
             ch, n = max(mortes_por.items(), key=lambda kv: kv[1])
             f = next((x for x in fichas if x["ci"]["chave"] == ch), None)
             if f and n >= 2 and sc_eu.get("deaths", 0) >= 3:
-                motivo = f"você morreu {n} vezes pro {f['nome']}"
+                motivo = f"você morreu {n} vezes {art(f['nome'], 'pro')} {f['nome']}"
                 self.diagnostico = ("sobreviver", motivo)
                 if f["dano"] == "AP" and not _tenho(meus_nomes, "resist_magica"):
                     pede("rm", 2.5 + n * 0.75, motivo + ", e o dano dele é mágico")
@@ -460,7 +462,7 @@ class AoVivo:
                 if time.time() - self.ultimo_aviso_compra >= 30 and not falas:
                     self.alertas.add(marca)
                     self.ultimo_aviso_compra = time.time()
-                    falas.append(aviso["fala"].format(champ=f["nome"]))
+                    falas.append(aviso["fala"].format(champ=f["nome"], O=art(f["nome"], "O")))
         for fala in falas:
             self._registrar(t, f"falou (build): {fala}")
         return {"linhas": linhas, "falas": falas}
@@ -694,7 +696,7 @@ class AoVivo:
             linha = (linha + "\n" + nota_cura) if linha else nota_cura
         jogo = "Jogo: equilibrado" if est["rotulo"] == "equilibrado" else f"Jogo: você {est['rotulo']}"
         if est["opo"]:
-            jogo += f" ({'+' if est['dif'] >= 0 else ''}{est['dif']:,} em itens contra o {est['opo']}".replace(",", ".")
+            jogo += f" ({'+' if est['dif'] >= 0 else ''}{est['dif']:,} em itens contra {art(est['opo'])} {est['opo']}".replace(",", ".")
             jogo += f"; abates {est['abates'][0]} × {est['abates'][1]})"
         return falas, (linha + "\n" + jogo) if linha else jogo
 
