@@ -210,6 +210,37 @@ def notas(m):
     return _letra(i, (8, 5, 2, -1)), _letra(f, (4, 2, 0, -2)), _letra(mc, (5, 3, 1, -2))
 
 
+OURO_ABATE = 300   # ouro aproximado de um abate (sem contar recompensa de sequência)
+
+
+def abates_fora_da_lane(jg, timeline, eu, opo, ate_min=15):
+    """Abates do seu oponente em gente que NÃO é da sua lane (e os seus fora dela) até ate_min.
+    É o ouro que a diferença da lane não deve te cobrar: se o seu jungle entregou 3 abates pra Kai'Sa,
+    a Kai'Sa ficou rica, mas não por ter ganhado a lane de você.
+    Devolve (n_dele, n_seus, vitimas_dele, ajuste_em_ouro)."""
+    if not timeline or not opo:
+        return 0, 0, [], 0
+    aliados = [p for p in jg["jogadores"] if p["time"] == eu["time"] and p is not eu]
+    sup = next((p for p in aliados if p.get("funcao") == "DUO_SUPPORT"), None) or \
+        next((p for p in aliados if p.get("lane") == "BOTTOM"), None)
+    inimigos = [p for p in jg["jogadores"] if p["time"] != eu["time"] and p is not opo]
+    sup_deles = next((p for p in inimigos if p.get("funcao") == "DUO_SUPPORT"), None) or \
+        next((p for p in inimigos if p.get("lane") == "BOTTOM"), None)
+    minha_lane = {eu["pid"]} | ({sup["pid"]} if sup else set())
+    lane_deles = {opo["pid"]} | ({sup_deles["pid"]} if sup_deles else set())
+    dele, meus, vitimas = 0, 0, []
+    for fr in timeline.get("frames", []):
+        for e in fr.get("events", []):
+            if e.get("type") != "CHAMPION_KILL" or e.get("timestamp", 0) > ate_min * 60000:
+                continue
+            if e.get("killerId") == opo["pid"] and e.get("victimId") not in minha_lane:
+                dele += 1
+                vitimas.append(e.get("victimId"))
+            elif e.get("killerId") == eu["pid"] and e.get("victimId") not in lane_deles:
+                meus += 1
+    return dele, meus, vitimas, (dele - meus) * OURO_ABATE
+
+
 def dados_macro(jg, timeline, eu):
     """Lê na linha do tempo o que a nota de macro precisa: mortes cedo e depois dos 15 (as duas sem contar
     mergulho na sua torre), mortes com 1.200+ no bolso, dragões/Barões que eles pegaram com você morto ou longe."""
@@ -354,6 +385,16 @@ class Coach:
             dif_ouro15 = (f15.get(str(eu["pid"]), {}).get("totalGold", 0)
                           - f15.get(str(opo["pid"]), {}).get("totalGold", 0))
         opo_nome = self.analise.info(opo["champ"])["nome"] if opo else None
+        nota_fora = None
+        if opo and dif_ouro15 is not None:
+            n_dele, n_meus, vitimas, ajuste = abates_fora_da_lane(jg, timeline, eu, opo)
+            if n_dele >= 2:
+                nomes_v = sorted({self.analise.info(next(p["champ"] for p in jg["jogadores"] if p["pid"] == v))["nome"]
+                                  for v in vitimas})
+                nota_fora = (f"{art(opo_nome, 'O')} {opo_nome} pegou {n_dele} abates fora da sua lane antes dos 15 min "
+                             f"({', '.join(nomes_v)}): uns {n_dele * OURO_ABATE:,} de ouro que não vieram de você. "
+                             f"Descontando isso, sua lane ficou {dif_ouro15 + ajuste:+,} de ouro.")
+            dif_ouro15 += ajuste
         if opo and dif_ouro15 is not None:
             if dif_ouro15 >= 800:
                 bom.append((3, f"Ganhou a lane: +{dif_ouro15} de ouro sobre {art(opo_nome)} {opo_nome} aos 15 min."))
@@ -515,6 +556,7 @@ class Coach:
         titulo = (f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}), "
                   f"{int(minutos)} min{' — ' + fila if fila else ''} — {nota}")
         secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else [])
+                   + ([nota_fora] if nota_fora else [])
                    + ([nota_pick] if nota_pick else [])
                    + ([f"Você jogou de {rota}: farm e dano foram avaliados de acordo com a rota."] if not de_adc else []))]
         if bom:
@@ -538,7 +580,7 @@ class Coach:
             numeros.append(f"{opo_nome}: {opo['k']}/{opo['d']}/{opo['a']}, {opo['dano']:,} de dano, "
                            f"{opo['cs']} CS, {opo['ouro']:,} de ouro.")
         if dif_ouro15 is not None:
-            numeros.append(f"Ouro aos 15 min contra {art(opo_nome)} {opo_nome}: {'+' if dif_ouro15 >= 0 else ''}{dif_ouro15}.")
+            numeros.append(f"Ouro aos 15 min contra {art(opo_nome)} {opo_nome} (sem os abates fora da lane): {'+' if dif_ouro15 >= 0 else ''}{dif_ouro15}.")
         secoes.append(("📊 Números", numeros))
         if tendencia:
             secoes.append(("📈 Sua evolução", tendencia))
@@ -934,8 +976,14 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         if viradas and max(viradas)[0] >= 350:
             melhor = max(viradas)
             mantenha.append((1, f"Começo de lane forte: +{melhor[0]:,} de ouro entre {melhor[1] - 2} e {melhor[1]} min."))
+        n_dele, n_meus, vitimas, ajuste14 = abates_fora_da_lane(jg, timeline, eu, opo, ate_min=14)
+        if n_dele >= 2:
+            nomes_v = sorted({nome[v] for v in vitimas if v in nome})
+            linhas.append(f"{art(opo_nome, 'O')} {opo_nome} pegou {n_dele} abates fora da sua lane até os 14 min "
+                          f"({', '.join(nomes_v)}): uns {n_dele * OURO_ABATE:,} de ouro que não vieram de você. "
+                          "A diferença de ouro na nota já desconta isso.")
         if len(frames) > 14:
-            d14 = pf(14, eu["pid"]).get("totalGold", 0) - pf(14, opo["pid"]).get("totalGold", 0)
+            d14 = pf(14, eu["pid"]).get("totalGold", 0) - pf(14, opo["pid"]).get("totalGold", 0) + ajuste14
             if d14 >= 700:
                 mantenha.append((3, f"Ganhou a lane: {d14:+,} de ouro sobre {art(opo_nome)} {opo_nome} aos 14 min."))
             elif d14 <= -700:
@@ -1289,8 +1337,8 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         "dano_ouro_rel": (eu["dano"] / max(eu["ouro"], 1)) / max(med_do, 0.01), "vitoria": eu["vitoria"],
         "cs_min": cs_min, "cs10": cs_em(10, eu["pid"]) if len(frames) > 10 else None,
         "dif_cs10": (cs_em(10, eu["pid"]) - cs_em(10, opo["pid"])) if opo and len(frames) > 10 else None,
-        "dif_ouro15": (pf(15, eu["pid"]).get("totalGold", 0) - pf(15, opo["pid"]).get("totalGold", 0))
-        if opo and len(frames) > 15 else None,
+        "dif_ouro15": (pf(15, eu["pid"]).get("totalGold", 0) - pf(15, opo["pid"]).get("totalGold", 0)
+                       + abates_fora_da_lane(jg, timeline, eu, opo)[3]) if opo and len(frames) > 15 else None,
         "visao_min": eu["visao"] / minutos, "controle": eu.get("controle"), "minutos": minutos},
         **dados_macro(jg, timeline, eu)))
     secoes[0][1].append(f"Notas: impacto {n_imp} (o quanto você carregou), fundamentos {n_fund} (a lane: farm "
