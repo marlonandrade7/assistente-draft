@@ -864,7 +864,10 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
     # ------------------------------------------------ 2. cada morte
     lutas = []  # agrupa abates com até 15 s de diferença
     for ev in sorted((e for e in eventos if e.get("type") == "CHAMPION_KILL"), key=lambda e: e.get("timestamp", 0)):
-        if lutas and ev["timestamp"] - lutas[-1][-1]["timestamp"] <= 15000:
+        p_ev, p_ult = (ev.get("position") or {}), ((lutas[-1][-1].get("position") or {}) if lutas else {})
+        perto_mapa = not p_ev or not p_ult or _dist((p_ev.get("x", 0), p_ev.get("y", 0)),
+                                                    (p_ult.get("x", 0), p_ult.get("y", 0))) <= 4000
+        if lutas and ev["timestamp"] - lutas[-1][-1]["timestamp"] <= 15000 and perto_mapa:
             lutas[-1].append(ev)
         else:
             lutas.append([ev])
@@ -929,6 +932,10 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         if bolso >= 1200:
             tipos["bolso"] = tipos.get("bolso", 0) + 1
         tipos[tipo] = tipos.get(tipo, 0) + 1
+        if tipos[tipo] > 1:
+            licao = {"dive": "Mergulho de novo: mesma dica da primeira vez.",
+                     "luta": "Outra morte em luta: mesma dica.",
+                     "2x2": "Outra troca perdida no 2x2: mesma dica."}.get(tipo, licao)
         linhas_m.append(txt + ". " + licao)
     if linhas_m:
         secoes.append((f"2. Suas {len(mortes)} mortes, uma por uma", linhas_m))
