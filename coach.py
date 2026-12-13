@@ -200,13 +200,13 @@ def notas(m):
         mc += 1 if bolso == 0 else 0 if bolso == 1 else -1 if bolso == 2 else -2
     obj = m.get("obj_perdidos")
     if obj is not None:
-        mc += 2 if obj == 0 else 0 if obj == 1 else -1 if obj == 2 else -2
+        mc += 1 if obj == 0 else 0 if obj == 1 else -1 if obj == 2 else -2
     ctrl = m.get("controle")
     if ctrl is not None and m.get("minutos", 0) >= 20:
         mc += 1 if ctrl >= 3 else -1 if ctrl == 0 else 0
     mc += 1 if m["visao_min"] >= 0.7 else -1 if m["visao_min"] < 0.4 else 0
     mc += 1 if m["cs_min"] >= 7 else -1 if m["cs_min"] < 5.5 else 0
-    mc += 1 if m["kp"] >= 0.55 else -1 if m["kp"] < 0.40 else 0
+    mc += 1 if m["kp"] >= 0.55 else 0 if m["kp"] >= 0.40 else -1 if m["kp"] >= 0.35 else -2 if m["kp"] >= 0.30 else -3
     return _letra(i, (8, 5, 2, -1)), _letra(f, (4, 2, 0, -2)), _letra(mc, (5, 3, 1, -2))
 
 
@@ -462,8 +462,8 @@ class Coach:
 
         # o pick
         sug = draft.get("sugerido")
-        if sug and sug != info["chave"]:
-            ruim.append((0.5, f"O assistente sugeria {self.analise.nome(sug)}; você foi de {meu_nome}."))
+        nota_pick = (f"O assistente sugeria {self.analise.nome(sug)}; você foi de {meu_nome}."
+                     if sug and sug != info["chave"] else None)
 
         # histórico e tendência
         hist = self.historico()
@@ -515,6 +515,7 @@ class Coach:
         titulo = (f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}), "
                   f"{int(minutos)} min{' — ' + fila if fila else ''} — {nota}")
         secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else [])
+                   + ([nota_pick] if nota_pick else [])
                    + ([f"Você jogou de {rota}: farm e dano foram avaliados de acordo com a rota."] if not de_adc else []))]
         if bom:
             secoes.append(("✅ Continue fazendo", [t for _, t in bom[:6]]))
