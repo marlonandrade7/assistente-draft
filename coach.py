@@ -507,6 +507,9 @@ class Coach:
             bom.append((3, f"Maior dano da partida inteira ({eu['dano']:,}), dos 10 jogadores."))
         bom.sort(key=lambda x: -x[0])
         ruim.sort(key=lambda x: -x[0])
+        principal = next((t for _, t in ruim if not t.startswith("O assistente")), None)
+        if principal:
+            self.salvar_foco(principal)
         res = "Vitória" if eu["vitoria"] else "Derrota"
         fila = FILAS.get(jg.get("fila"))
         titulo = (f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}), "
@@ -719,6 +722,8 @@ class Coach:
         if foco:
             secoes.insert(1, ("⭐ Foco", foco))
 
+        if fala_foco:
+            self.salvar_foco(fala_foco)
         fala = f"Analisei suas últimas {n} partidas: {len(vit)} vitórias e {len(der)} derrotas."
         if difs and difs[0][0] >= 1:
             fala += f" O que mais decide seus jogos é {difs[0][1]}."
@@ -728,6 +733,24 @@ class Coach:
             fala += f" Foco: {fala_foco[0].lower() + fala_foco[1:]}."
         secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
         return {"titulo": f"Suas últimas {n} partidas" if n > 1 else "Sua última partida", "secoes": secoes, "fala": fala}
+
+    def salvar_foco(self, texto):
+        """O ponto nº 1 da última análise: a voz lembra no começo da próxima partida."""
+        if not texto:
+            return
+        frase = texto.split(". ")[0].split(" (")[0].strip(" .")
+        try:
+            with open(os.path.join(self.pasta, "foco.txt"), "w", encoding="utf-8") as f:
+                f.write(frase)
+        except OSError:
+            pass
+
+    def ler_foco(self):
+        try:
+            with open(os.path.join(self.pasta, "foco.txt"), encoding="utf-8") as f:
+                return f.read().strip()
+        except OSError:
+            return None
 
     def salvar_txt(self, rel, nome):
         """Grava um relatório (título + seções) em relatorios/<nome> e devolve o caminho."""
@@ -1279,6 +1302,8 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
     pare.sort(key=lambda x: -x[0])
     mantenha.sort(key=lambda x: -x[0])
     melhore.sort(key=lambda x: -x[0])
+    if pare or melhore:
+        coach.salvar_foco((pare or melhore)[0][1])
     veredito = []
     if pare:
         veredito.append(("🛑 PARE IMEDIATAMENTE", [t for _, t in pare[:5]]))

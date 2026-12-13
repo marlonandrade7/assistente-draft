@@ -1640,6 +1640,9 @@ def trabalhador(args, cfg, regras, saida, voz):
                     ultimo_vivo, inicio_falado = 0, False
                     if voz_em_jogo and narrar:
                         voz.falar("Partida começando. Tô de olho, boa sorte!", 2)
+                    foco = coach.ler_foco() if cfg.get("foco_inicio", True) else None
+                    if voz_em_jogo and foco:  # um hábito por vez: o ponto nº 1 da última análise
+                        voz.falar(cm.para_fala(f"Foco de hoje: {foco[0].lower() + foco[1:]}."), 2, validade=120)
                     try:
                         fila_nome = fonte.fila()
                     except Exception:

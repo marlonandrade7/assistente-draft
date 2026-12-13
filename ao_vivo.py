@@ -83,6 +83,16 @@ ITENS_AVISO = [
      "fala": "{O} {champ} comprou Armadura de Espinhos: bater nesse alvo corta sua cura."},
     {"nomes": ["Coração Congelado", "Frozen Heart"], "quando": "sempre",
      "fala": "{O} {champ} comprou Coração Congelado: perto desse alvo seu ataque fica mais lento."},
+    {"nomes": ["Anjo Guardião", "Guardian Angel"], "quando": "carry",
+     "fala": "{O} {champ} tem Anjo: depois que reviver, não gaste tudo de novo, espere a segunda vida."},
+    {"nomes": ["Cimitarra Mercurial", "Mercurial Scimitar", "Faixa de Mercúrio", "Quicksilver Sash"], "quando": "sempre",
+     "fala": "{O} {champ} tem Mercurial: o CC do seu time pode ser limpo, espere ela ser usada pra prender de novo."},
+    {"nomes": ["Ampulheta de Zhonya", "Zhonya"], "quando": "sempre",
+     "fala": "{O} {champ} tem Zhonya: quando ficar dourado, não gaste skill, espere sair."},
+    {"nomes": ["Arco-escudo Imortal", "Immortal Shieldbow"], "quando": "sempre",
+     "fala": "{O} {champ} tem Arco-escudo: o primeiro burst vira escudo, a luta com ele é mais longa."},
+    {"nomes": ["Véu da Banshee", "Banshee"], "quando": "sempre",
+     "fala": "{O} {champ} tem Banshee: a primeira skill nele é bloqueada, gaste uma barata antes."},
     {"nomes": ["Lembrete Mortal", "Mortal Reminder", "Quimiopunk", "Chempunk"], "quando": "cura",
      "fala": "{O} {champ} comprou anti-cura: sua cura vai render menos nas lutas."},
 ]
@@ -498,6 +508,8 @@ class AoVivo:
                     continue
                 if aviso["quando"] == "crit" and not tenho_crit or aviso["quando"] == "cura" and not tenho_cura:
                     continue
+                if aviso["quando"] == "carry" and "tanque" in f["ci"]["grupos"]:
+                    continue  # Anjo em tanque não muda quem focar
                 marca = ("compra", f["ci"]["chave"], aviso["nomes"][-1])
                 if marca in self.alertas:
                     continue
@@ -505,6 +517,27 @@ class AoVivo:
                     self.alertas.add(marca)
                     self.ultimo_aviso_compra = time.time()
                     falas.append(aviso["fala"].format(champ=f["nome"], O=art(f["nome"], "O")))
+        # pico de item contra o ADC deles: hora de forçar (ou de respeitar)
+        adc = next((f for f in fichas if f["j"].get("position") == "BOTTOM"), None) or \
+            next((f for f in fichas if f["ci"]["chave"] in self.analise.match), None)
+        meus_lend = sum(1 for c, p, _ in meus if p >= 2200 and "Boots" not in c)
+        if adc and t >= 300 and not falas:
+            nome_a = f"{art(adc['nome'])} {adc['nome']}"
+            if meus_lend > adc["lend"] and ("pico", meus_lend) not in self.alertas:
+                self.alertas.add(("pico", meus_lend))
+                falas.append(f"Você tá com {meus_lend - adc['lend']} item a mais que {nome_a}: "
+                             "hora de forçar a troca ou o objetivo.")
+            elif adc["lend"] > meus_lend and ("respeita", adc["lend"]) not in self.alertas:
+                self.alertas.add(("respeita", adc["lend"]))
+                falas.append(f"{nome_a[0].upper() + nome_a[1:]} fechou o {adc['lend']}º item e você ainda não: "
+                             "respeita a troca até fechar o seu.")
+        # visão: dica da Lente Azul uma vez, depois do 1º item, se ainda estiver com o totem amarelo
+        meus_ids_v = [i.get("itemID") for i in eu.get("items", [])]
+        if meus_lend >= 1 and 3340 in meus_ids_v and "lente" not in self.alertas and not falas \
+                and (getattr(self, "cfg", None) or {}).get("dica_lente", True):
+            self.alertas.add("lente")
+            falas.append("Dica de visão: na próxima base, troque o totem pela Lente Azul. "
+                         "Ela põe visão de longe, sem você se expor.")
         for fala in falas:
             self._registrar(t, f"falou (build): {fala}")
         return {"linhas": linhas, "falas": falas}
@@ -723,6 +756,9 @@ class AoVivo:
         da_pra = linha is not None and ("já dá pra comprar!" in linha or "já dá pra fechar!" in linha)
         if nucleo and not liberados and linha is None:
             linha = f"Fase da build: núcleo — feche seus itens de dano ({est['lendarios']} de 2)."
+        if eu.get("isDead") and not self.morto_ouro and falas and 2055 not in meus_ids and ouro >= 975 and t >= 180:
+            p_, txt_ = falas[-1]   # já ia falar do componente: aproveita e lembra da visão
+            falas[-1] = (p_, txt_ + ". Leva uma sentinela de controle também")
         if eu.get("isDead"):
             # acabou de morrer: aproveita a loja (sem anunciar a morte)
             if not self.morto_ouro and not falas and ouro >= 900:
@@ -741,6 +777,8 @@ class AoVivo:
                     pergunta = "Do que você precisa? " + (f"Responder a eles: {motivo}." if motivo else "Item de situação.")
                 else:
                     pergunta = "Do que você precisa? Dano: feche seu núcleo."
+                if 2055 not in meus_ids and ouro >= 975 and t >= 180:
+                    pergunta += " Leva uma sentinela de controle."
                 if da_pra and item:
                     falas.append((2, f"{pergunta} Aproveita a base e fecha {item}"))
                 elif item and comp_possivel:
@@ -841,10 +879,13 @@ class AoVivo:
             if pular:
                 continue
             nome = ev.get("EventName")
+            comemorar = cfg.get("comemorar", False)   # "Double kill!" e cia: desligado (é barulho na hora de decidir)
             if nome == "Multikill" and sou_eu(ev.get("KillerName")):
-                falas.append((1, MULTI.get(ev.get("KillStreak"), "Multi kill!")))
+                if comemorar:
+                    falas.append((1, MULTI.get(ev.get("KillStreak"), "Multi kill!")))
             elif nome == "FirstBlood" and sou_eu(ev.get("Recipient")):
-                falas.append((2, "First blood! Começou bem."))
+                if comemorar:
+                    falas.append((2, "First blood! Começou bem."))
             elif nome == "ChampionKill":
                 vit = jogador(ev.get("VictimName"))
                 if vit in bot_deles and aliado(ev.get("KillerName")) and self._pode("bot_morto", 40):

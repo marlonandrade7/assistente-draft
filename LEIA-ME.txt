@@ -98,6 +98,16 @@ PERSONALIZAR (bloco de notas)
 - regras.json: matchups, grupos de campeões (cura, tanque, engage, poke, assassino...),
   leitura de bans e dicas de build. Se um patch mudar algo, é só editar aqui.
 
+ALERTAS QUE MUDAM A LUTA (voz, cada um uma vez):
+- Itens deles: Randuin (crítico rende menos), Espinhos/anti-cura (corta sua cura), Coração Congelado, Anjo
+  (segunda vida), Mercurial (limpa o CC do seu time), Zhonya (quando ficar dourado, espere), Arco-escudo, Banshee.
+- Pico contra o ADC deles: "Você tá com 1 item a mais que a Vayne: hora de forçar" / "A Vayne fechou o 1º item
+  e você ainda não: respeita a troca".
+- Visão: ao morrer com ouro e sem sentinela de controle, ela lembra de levar uma; depois do 1º item, dica de
+  trocar o totem pela Lente Azul (uma vez; "dica_lente": false desliga).
+- Foco de hoje: no começo de cada partida ela lembra o ponto nº 1 da sua última análise ("foco_inicio": false desliga).
+- Comemorações ("Double kill!") ficam desligadas; "comemorar": true liga.
+
 PATCH
 Os dados dos campeões (tipo de dano, função, tanques) vêm do próprio client, então acompanham o patch sozinhos.
 Matchups e builds ficam no regras.json. Se você colocar um link no "url_regras" do config.json
