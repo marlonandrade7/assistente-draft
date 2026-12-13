@@ -717,6 +717,21 @@ class Coach:
 # Mapa do Summoner's Rift: azul (time 100) embaixo à esquerda, vermelho (200) em cima à direita.
 # O rio corta na diagonal x + y ≈ 14800; o meio é a diagonal x ≈ y.
 DRAGAO_POS, BARAO_POS = (9866, 4414), (5007, 10471)
+# torres de cada time (externa, interna, inibidor e as do nexus), pra reconhecer mergulho na SUA torre
+TORRES = {
+    100: [(10504, 1029), (6919, 1483), (4281, 1253), (5846, 6396), (5048, 4812), (3651, 3696),
+          (981, 10441), (1512, 6699), (1169, 4287), (1748, 2270), (2177, 1807)],
+    200: [(13866, 4505), (13327, 8226), (13624, 10572), (8955, 8510), (9767, 10113), (11134, 11207),
+          (4318, 13875), (7943, 13411), (10481, 13650), (12611, 13084), (13052, 12612)],
+}
+
+
+def _na_torre(pos, time):
+    """Morreu embaixo de uma torre desse time? (alcance da torre ~750 + margem)"""
+    if not pos:
+        return False
+    p = (pos.get("x", 0), pos.get("y", 0))
+    return any(_dist(p, t) <= 950 for t in TORRES.get(time, []))
 
 
 def _regiao(pos, meu_time):
@@ -883,7 +898,17 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
                     "HORDE": "os Vastilarvas"}.get(o.get("monsterType"), "uma torre")
             txt += f"; logo depois eles pegaram {alvo}"
         # lição
-        if m < 14 and n_ini >= 3:
+        if _na_torre(ev.get("position"), meu_time):
+            dif_nv = nv_ele - nv_eu
+            tipo = "dive"
+            licao = ("Te mergulharam embaixo da sua torre — estar ali não foi o erro. Contra mergulho: fique atrás "
+                     "da torre (não saia pra pegar minion), deixe a torre tomar o primeiro alvo, guarde flash e "
+                     "Curar/Barreira pra hora que a torre bater, e avise o time quando o jungle deles sumir.")
+            if dif_nv >= 1:
+                licao += (f" Eles estavam {dif_nv} {'nível' if dif_nv == 1 else 'níveis'} na frente: nessa hora, "
+                          "entregue o farm e fique fora do alcance.")
+            txt = txt.replace(", " + onde, ", embaixo da sua torre", 1)
+        elif m < 14 and n_ini >= 3:
             tipo, licao = "gank", "Na lane, olhe o minimapa a cada wave; sem visão no rio, jogue atrás da wave."
         elif "selva deles" in onde or "base deles" in onde:
             tipo, licao = "fundo", "ADC não entra na selva deles sem visão e sem o time na frente."
@@ -927,6 +952,10 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
     if tipos.get("sozinho", 0) >= 2:
         pare.append((3, f"Morrer sozinho farmando no meio do jogo ({tipos['sozinho']}x). Lane do lado só com visão "
                         "ou sabendo onde eles estão."))
+    if tipos.get("dive", 0) >= 2:
+        melhore.append((3, f"Defesa contra mergulho ({tipos['dive']} mortes embaixo da sua torre). Não é erro estar lá; "
+                           "o que muda é ficar atrás da torre, segurar flash/Curar pro momento certo e pedir ajuda "
+                           "quando o jungle deles some."))
     if tipos.get("1x1", 0) >= 2:
         pare.append((3, f"Perder trocas 1x1 na lane ({tipos['1x1']}x). Respeite os picos de poder do oponente."))
     if minutos >= 20 and eu["d"] / minutos * 10 <= 1.2:
