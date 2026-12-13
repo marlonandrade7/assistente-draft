@@ -116,6 +116,11 @@ analisa uma por uma e mostra o que se repete: o que separa suas vitórias das de
 Pra analisar na hora: analisar_historico.bat. Pra desligar a análise diária: "historico_diario": false.
 
 ANÁLISE DETALHADA DE UMA PARTIDA
+Notas (no resumo de toda partida e na análise detalhada):
+  IMPACTO = o quanto você carregou (dano no time e no jogo, participação, KDA, eficiência do ouro, resultado);
+  FUNDAMENTOS = a lane (farm aos 10 comparado ao do seu oponente, mortes antes dos 15 sem contar mergulho na
+  sua torre, ouro aos 15, build); MACRO = meio e fim de jogo (mortes depois dos 15, morrer com ouro no bolso,
+  dragão/Barão que eles pegaram com você morto ou longe, controle de visão, visão, farm do jogo todo, participação).
 Na aba Partidas, escolha uma partida (🎮) e clique em "Análise detalhada" (client do LoL aberto, fora de partida).
 Ela lê a partida e a linha do tempo no client e mostra: sua lane minuto a minuto contra o oponente (CS, ouro,
 nível, onde a lane virou), cada morte (pra quem, quantos inimigos, onde no mapa, com quanto ouro no bolso, se foi

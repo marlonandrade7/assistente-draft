@@ -160,11 +160,13 @@ def _letra(pts, cortes):
 
 
 def notas(m):
-    """Duas notas que dizem coisas diferentes (uma só esconde o que importa):
+    """Três notas que dizem coisas diferentes (uma só esconde o que importa):
     IMPACTO = o quanto você carregou (dano no time e no jogo, participação, KDA, eficiência, resultado);
-    FUNDAMENTOS = o que dá pra treinar (farm, mortes, lane, visão, build).
-    m: parte_dano, rank_jogo, kp, kda, dano_ouro_rel, vitoria, cs_min, cs10, mortes_10min, mortes_cedo,
-       dif_ouro15, visao_min, build_ok, build_faltou."""
+    FUNDAMENTOS = a lane (farm aos 10 comparado ao oponente, mortes cedo sem contar mergulho na sua torre,
+                  ouro aos 15, build);
+    MACRO = o meio e o fim do jogo (mortes depois dos 15, morrer com ouro no bolso, objetivos que eles pegaram
+            com você morto/longe, controle de visão, visão, farm do jogo todo, participação).
+    Campos que faltarem (sem linha do tempo) simplesmente não contam."""
     i = 0.0
     p = m["parte_dano"]
     i += 3 if p >= 0.30 else 2 if p >= 0.25 else 1 if p >= 0.20 else -2 if p < 0.15 else 0
@@ -173,21 +175,75 @@ def notas(m):
     i += 2 if m["kda"] >= 4 else 1 if m["kda"] >= 3 else -2 if m["kda"] < 1.5 else 0
     i += 1 if m.get("dano_ouro_rel", 1) >= 1.15 else -1 if m.get("dano_ouro_rel", 1) < 0.8 else 0
     i += 1 if m["vitoria"] else 0
+
     f = 0.0
-    cs = m["cs_min"]
-    f += 3 if cs >= 8 else 2 if cs >= 7 else 0 if cs >= 6 else -2 if cs >= 5 else -3
     c10 = m.get("cs10")
     if c10 is not None:
-        f += 2 if c10 >= 80 else 1 if c10 >= 70 else 0 if c10 >= 60 else -1 if c10 >= 50 else -2
-    mm = m["mortes_10min"]
-    f += 2 if mm <= 1.2 else 0 if mm <= 2.0 else -1 if mm <= 2.8 else -2
-    f += -2 if (m.get("mortes_cedo") or 0) >= 3 else 0
+        absoluto = 2 if c10 >= 80 else 1 if c10 >= 70 else 0 if c10 >= 60 else -1 if c10 >= 50 else -2
+        rel = m.get("dif_cs10")   # lane pressionada dos dois lados: estar na frente do oponente compensa
+        ajuste = 0 if rel is None else 1 if rel >= 10 else -1 if rel <= -10 else 0
+        f += max(-2, min(2, absoluto + ajuste))
+    cedo = m.get("mortes_cedo")
+    if cedo is not None:
+        f += 1 if cedo == 0 else 0 if cedo <= 1 else -1 if cedo == 2 else -2
     d15 = m.get("dif_ouro15")
     if d15 is not None:
-        f += 2 if d15 >= 800 else -2 if d15 <= -800 else 0
-    f += 1 if m["visao_min"] >= 0.7 else -1 if m["visao_min"] < 0.4 else 0
+        f += 2 if d15 >= 800 else 1 if d15 >= 300 else -2 if d15 <= -800 else -1 if d15 <= -300 else 0
     f += min(m.get("build_ok", 0), 2) - min(m.get("build_faltou", 0), 2)
-    return _letra(i, (8, 5, 2, -1)), _letra(f, (6, 3, 0, -3))
+
+    mc = 0.0
+    tarde = m.get("mortes_tarde_10min")
+    if tarde is not None:
+        mc += 2 if tarde <= 1.0 else 0 if tarde <= 1.8 else -1 if tarde <= 2.5 else -2
+    bolso = m.get("mortes_bolso")
+    if bolso is not None:
+        mc += 1 if bolso == 0 else 0 if bolso == 1 else -1 if bolso == 2 else -2
+    obj = m.get("obj_perdidos")
+    if obj is not None:
+        mc += 2 if obj == 0 else 0 if obj == 1 else -1 if obj == 2 else -2
+    ctrl = m.get("controle")
+    if ctrl is not None and m.get("minutos", 0) >= 20:
+        mc += 1 if ctrl >= 3 else -1 if ctrl == 0 else 0
+    mc += 1 if m["visao_min"] >= 0.7 else -1 if m["visao_min"] < 0.4 else 0
+    mc += 1 if m["cs_min"] >= 7 else -1 if m["cs_min"] < 5.5 else 0
+    mc += 1 if m["kp"] >= 0.55 else -1 if m["kp"] < 0.40 else 0
+    return _letra(i, (8, 5, 2, -1)), _letra(f, (4, 2, 0, -2)), _letra(mc, (5, 3, 1, -2))
+
+
+def dados_macro(jg, timeline, eu):
+    """Lê na linha do tempo o que a nota de macro precisa: mortes cedo e depois dos 15 (as duas sem contar
+    mergulho na sua torre), mortes com 1.200+ no bolso, dragões/Barões que eles pegaram com você morto ou longe."""
+    frames = (timeline or {}).get("frames", [])
+    if not frames:
+        return {}
+    meu_time = eu["time"]
+    time_de = {p["pid"]: p["time"] for p in jg["jogadores"]}
+    evs = [e for fr in frames for e in fr.get("events", [])]
+    mortes = [e for e in evs if e.get("type") == "CHAMPION_KILL" and e.get("victimId") == eu["pid"]]
+
+    def pfm(minuto):
+        if 0 <= minuto < len(frames):
+            return frames[minuto].get("participantFrames", {}).get(str(eu["pid"]), {}) or {}
+        return {}
+    cedo = sum(1 for e in mortes if e.get("timestamp", 0) <= 15 * 60000 and not _na_torre(e.get("position"), meu_time))
+    tarde = sum(1 for e in mortes if e.get("timestamp", 0) > 15 * 60000 and not _na_torre(e.get("position"), meu_time))
+    bolso = sum(1 for e in mortes if pfm(int(e.get("timestamp", 0) // 60000)).get("currentGold", 0) >= 1200)
+    perdidos = 0
+    for e in evs:
+        if e.get("type") != "ELITE_MONSTER_KILL" or e.get("monsterType") not in ("DRAGON", "BARON_NASHOR"):
+            continue
+        if time_de.get(e.get("killerId")) == meu_time or e.get("killerId") not in time_de:
+            continue
+        t = e.get("timestamp", 0)
+        m = int(t // 60000)
+        morto = any(0 <= t - x.get("timestamp", 0) <= 30000 + 2000 * m for x in mortes)
+        pos = pfm(m).get("position")
+        local = DRAGAO_POS if e.get("monsterType") == "DRAGON" else BARAO_POS
+        longe = not pos or _dist((pos.get("x", 0), pos.get("y", 0)), local) > 5000
+        perdidos += morto or longe
+    minutos_tarde = max(jg["duracao"] / 60.0 - 15, 1)
+    return {"mortes_cedo": cedo, "mortes_tarde_10min": tarde / minutos_tarde * 10 if jg["duracao"] > 20 * 60 else None,
+            "mortes_tarde": tarde, "mortes_bolso": bolso, "obj_perdidos": perdidos}
 
 
 # ---------------------------------------------------------------- análise
@@ -438,14 +494,14 @@ class Coach:
 
         # nota (só pra dar um norte)
         todos = sorted(jg["jogadores"], key=lambda p: -p["dano"])
-        n_imp, n_fund = notas({
+        n_imp, n_fund, n_mac = notas(dict({
             "parte_dano": parte_dano, "rank_jogo": todos.index(eu) + 1, "kp": kp, "kda": kda,
             "dano_ouro_rel": dano_ouro / max(med_dano_ouro, 0.01), "vitoria": eu["vitoria"], "cs_min": cs_min,
-            "cs10": cs10, "mortes_10min": eu["d"] / minutos * 10, "mortes_cedo": mortes_cedo if timeline else None,
-            "dif_ouro15": dif_ouro15, "visao_min": visao_min,
+            "cs10": cs10, "dif_cs10": dif_cs10, "dif_ouro15": dif_ouro15, "visao_min": visao_min,
+            "controle": eu["controle"], "minutos": minutos,
             "build_ok": sum(1 for _, t in bom if t.startswith("Build certa")),
-            "build_faltou": sum(1 for _, t in ruim if t.startswith("Faltou"))})
-        nota = f"impacto {n_imp}, fundamentos {n_fund}"
+            "build_faltou": sum(1 for _, t in ruim if t.startswith("Faltou"))}, **dados_macro(jg, timeline, eu)))
+        nota = f"impacto {n_imp}, fundamentos {n_fund}, macro {n_mac}"
         if todos.index(eu) == 0:
             bom = [b for b in bom if not b[1].startswith("Maior dano do time")]
             bom.append((3, f"Maior dano da partida inteira ({eu['dano']:,}), dos 10 jogadores."))
@@ -490,8 +546,9 @@ class Coach:
             t = curta(t)
             return t[0].lower() + t[1:] if t else t
         fala = (f"{res} de {self.analise.falar_nome(info['chave'])}. Impacto {n_imp}"
-                + (", você carregou" if n_imp in "SA" else "") + f". Fundamentos {n_fund}"
-                + (", dá pra treinar" if n_fund in "CD" else "") + ".")
+                + (", você carregou" if n_imp in "SA" else "") + f". Fundamentos {n_fund}. Macro {n_mac}"
+                + (", o meio de jogo é o que mais dá pra melhorar" if n_mac in "CD" and "SABCD".index(n_mac) >= "SABCD".index(n_fund)
+                   else "") + ".")
         b = [min1(t) for _, t in bom[:2]]
         r = [min1(t) for _, t in ruim if not t.startswith("O assistente")][:2]
         if b:
@@ -1203,17 +1260,18 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
     # ------------------------------------------------ notas
     todos = sorted(jg["jogadores"], key=lambda p: -p["dano"])
     med_do = sum(p["dano"] / max(p["ouro"], 1) for p in aliados if p is not eu) / max(len(aliados) - 1, 1)
-    n_imp, n_fund = notas({
+    n_imp, n_fund, n_mac = notas(dict({
         "parte_dano": parte, "rank_jogo": todos.index(eu) + 1, "kp": kp, "kda": kda,
         "dano_ouro_rel": (eu["dano"] / max(eu["ouro"], 1)) / max(med_do, 0.01), "vitoria": eu["vitoria"],
         "cs_min": cs_min, "cs10": cs_em(10, eu["pid"]) if len(frames) > 10 else None,
-        "mortes_10min": eu["d"] / minutos * 10,
-        "mortes_cedo": sum(1 for e in mortes if e.get("timestamp", 0) <= 15 * 60000) if frames else None,
+        "dif_cs10": (cs_em(10, eu["pid"]) - cs_em(10, opo["pid"])) if opo and len(frames) > 10 else None,
         "dif_ouro15": (pf(15, eu["pid"]).get("totalGold", 0) - pf(15, opo["pid"]).get("totalGold", 0))
         if opo and len(frames) > 15 else None,
-        "visao_min": eu["visao"] / minutos})
-    secoes[0][1].append(f"Notas: impacto {n_imp} (o quanto você carregou), fundamentos {n_fund} "
-                        "(farm, mortes, lane, visão).")
+        "visao_min": eu["visao"] / minutos, "controle": eu.get("controle"), "minutos": minutos},
+        **dados_macro(jg, timeline, eu)))
+    secoes[0][1].append(f"Notas: impacto {n_imp} (o quanto você carregou), fundamentos {n_fund} (a lane: farm "
+                        f"comparado ao oponente, mortes cedo, ouro aos 15), macro {n_mac} (meio e fim de jogo: "
+                        "mortes depois dos 15, ouro no bolso, objetivos, visão).")
     if todos.index(eu) == 0:
         mantenha.append((3, f"Maior dano da partida inteira: {eu['dano']:,}, dos 10 jogadores."))
 
@@ -1230,12 +1288,12 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         veredito.append(("📈 MELHORE", [t for _, t in melhore[:5]]))
     secoes = secoes[:1] + veredito + secoes[1:]
     fala = (f"Análise detalhada da {res.lower()} de {an.falar_nome(an.info(eu['champ'])['chave'])}: "
-            f"impacto {n_imp}, fundamentos {n_fund}.")
+            f"impacto {n_imp}, fundamentos {n_fund}, macro {n_mac}.")
     if pare:
         fala += " Pare imediatamente: " + pare[0][1].split(".")[0].split(" (")[0].lower() + "."
     if mantenha:
         fala += " Mantenha: " + mantenha[0][1].split(":")[0].split(" (")[0].lower() + "."
     secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
     return {"titulo": f"Análise detalhada — {res} de {meu_nome} ({eu['k']}/{eu['d']}/{eu['a']}) — "
-                      f"impacto {n_imp}, fundamentos {n_fund}",
+                      f"impacto {n_imp}, fundamentos {n_fund}, macro {n_mac}",
             "secoes": secoes, "fala": fala, "id": jg["id"]}
