@@ -1710,10 +1710,9 @@ def trabalhador(args, cfg, regras, saida, voz):
                             voz.falar(texto, 3, validade=900)
                     elif relatorio.get("fala"):
                         voz.falar(cm.para_fala(relatorio["fala"]))
-            elif relatorio:
-                saida.put(("Coach — resumo da última partida", relatorio["secoes"]))
             else:
-                # análise do histórico: uma vez por dia (ou na hora, com --historico / analisar_historico.bat)
+                # fora de partida (com ou sem o resumo da última na tela): atende os pedidos da janela.
+                # Análise detalhada (aba Partidas) e histórico (uma vez por dia, ou "Analisar agora")
                 pdet = getattr(args, "pedido_det", None)
                 if pdet is not None and not pdet.empty():
                     gid = pdet.get_nowait()
@@ -1759,6 +1758,13 @@ def trabalhador(args, cfg, regras, saida, voz):
                         analise.atualizar_recorde()
                         if hist_rel.get("fala"):
                             voz.falar(cm.para_fala(hist_rel["fala"]), 3, validade=900)
+                if agora_pedido:
+                    relatorio = None   # pediu o histórico: ele toma a tela no lugar do resumo da última partida
+                if relatorio:
+                    saida.put(("Coach — resumo da última partida", relatorio["secoes"]))
+                    falados.clear()
+                    time.sleep(cfg.get("intervalo_segundos", 1.5))
+                    continue
                 if hist_rel:
                     saida.put(("Coach — " + hist_rel["titulo"], hist_rel["secoes"]))
                     falados.clear()
