@@ -106,12 +106,20 @@ APELIDOS_ITENS = {
     1038: "a B.F.", 2523: "a Hexótica", 6697: "a Húbris", 3071: "o Cutelo Negro", 3161: "a Lança de Shojin",
     3087: "a Statikk", 3042: "a Muramana", 3070: "a Lágrima", 6665: "o Jak'Sho", 2503: "a Tocha",
     3095: "o Stormrazor", 3032: "a Yun Tal", 3004: "a Manamune", 3078: "a Trinity", 3115: "o Nashor", 3118: "a Malignância",
+    3047: "as Galvanizadas", 3155: "o Bebedor de Feitiços", 3140: "a Faixa de Mercúrio", 3111: "os Passos de Mercúrio",
     6655: "o Luden", 4645: "a Chama Sombria", 3089: "o Rabadon", 3302: "a Terminus", 3508: "o Ceifador", 6694: "o Rancor",
 }
 # itens de dano de ADC, na ordem em que costumam ser fechados (pra fase núcleo: "já pode fechar o Gume")
 NUCLEO_ADC = [3031, 6676, 3153, 6672, 3046, 3094, 3085, 6675, 3124, 3072, 3508, 3302, 6694]
 # versão barata (só o componente) pra quando a ameaça aperta antes da hora dos itens de situação
 ALVOS_BARATOS = {"cura": {"AD": [3123, "Chamado do Carrasco", "Executioner's Calling"], "AP": [3916, "Orbe do Oblívio", "Oblivion Orb"]}}
+# defesa BARATA pra quando a ameaça aperta antes do 3º item: o defensivo completo (Anjo, Malmortius,
+# Mercurial) no 2º item tira dano demais do ADC; isso aqui segura sem atrasar o núcleo
+DEFESA_BARATA = {
+    "defensivo": {"AD": [3047, "Botas Galvanizadas", "Plated Steelcaps"], "AP": [3047, "Botas Galvanizadas", "Plated Steelcaps"]},
+    "rm": {"AD": [3155, "Bebedor de Feitiços", "Hexdrinker"], "AP": [3111, "Passos de Mercúrio", "Mercury's Treads"]},
+    "qss": {"AD": [3140, "Faixa de Mercúrio", "Quicksilver Sash"], "AP": [3140, "Faixa de Mercúrio", "Quicksilver Sash"]},
+}
 COND_ALVO = {"cura": "cura", "tanque": "pen", "mergulho": "defensivo", "ap": "rm", "ad": "defensivo"}
 CAT_NOMES = {
     "penetracao": ["Dominik", "Último Sussurro", "Last Whisper", "Lembrete Mortal", "Mortal Reminder",
@@ -479,8 +487,13 @@ class AoVivo:
 
         linhas, falas = [], []
         meus_ids_b = [i.get("itemID") for i in eu.get("items", [])]
+        no_nucleo = sum(1 for c, p, _ in meus if p >= 2200 and "Boots" not in c) < 2
         for chave, (urg, motivo) in ordem:
-            iid, nota_item = self.item_do_alvo(chave, tipo, meus_ids_b, itens_client)
+            iid, nota_item = self.item_do_alvo(chave, tipo, meus_ids_b, itens_client, nucleo=no_nucleo and urg >= URGENTE)
+            adiar = False
+            if not iid:   # sem versão barata possível: o defensivo completo espera o núcleo
+                iid, _ = self.item_do_alvo(chave, tipo, meus_ids_b, itens_client)
+                adiar = no_nucleo and chave in DEFESA_BARATA
             if nota_item:
                 motivo = f"{motivo} ({nota_item})"
             nome_item = (itens_client.get(iid) or {}).get("nome") or ALVOS[chave][tipo][1]
@@ -492,8 +505,11 @@ class AoVivo:
                 self.ultimo_rec = time.time()
                 self.rec_falada[chave] = time.time()
                 item_fala = self.apelido(iid, itens_client) if iid else nome_item
-                if urg >= URGENTE:
-                    falas.append(f"Muda a build: seu próximo item é {item_fala}, porque {motivo}")
+                if adiar:
+                    falas.append(f"{item_fala[0].upper() + item_fala[1:]} como 3º item, porque {motivo}. "
+                                 "Até lá, jogue mais atrás nas lutas.")
+                elif urg >= URGENTE:
+                    falas.append(f"Muda a build: próximo item, {item_fala}, porque {motivo}")
                 else:
                     falas.append(f"Pra depois do núcleo: {item_fala}, porque {motivo}")
 
@@ -552,9 +568,22 @@ class AoVivo:
         achados = [i for i, d in itens_client.items() if _n(d.get("nome", "")) in alvo and d.get("preco", 0) > 0]
         return min(achados) if achados else None
 
-    def item_do_alvo(self, chave, tipo, meus_ids, itens_client):
+    def item_do_alvo(self, chave, tipo, meus_ids, itens_client, nucleo=False):
         """O item que resolve o pedido. Anti-cura de ADC com Dominik já comprado: o Lembrete não dá
-        (mesma família do Sussurro), então é o Chamado do Carrasco, que fica como item final."""
+        (mesma família do Sussurro), então é o Chamado do Carrasco, que fica como item final.
+        Defesa antes de fechar o núcleo (nucleo=True): só a versão barata (botas/Bebedor/Faixa);
+        o defensivo completo fica pro 3º item. Sem versão barata possível (já tem botas), devolve None."""
+        if nucleo and chave in DEFESA_BARATA:
+            barato = self._achar_item(DEFESA_BARATA[chave][tipo], itens_client)
+            d = itens_client.get(barato) or {}
+            tem_botas = any("Boots" in (itens_client.get(i) or {}).get("categorias", [])
+                            and (itens_client.get(i) or {}).get("preco", 0) > 300 for i in meus_ids)
+            if barato and "Boots" in d.get("categorias", []) and tem_botas and barato not in meus_ids:
+                return None, None   # já tem outras botas: não dá pra trocar de graça
+            if barato:
+                completo = self.apelido(self._achar_item(ALVOS[chave][tipo], itens_client), itens_client)
+                return barato, f"{completo.split(' ', 1)[-1]} completo só como 3º item, pra não perder dano"
+            return None, None
         if chave == "cura" and tipo == "AD":
             nomes = [_n((itens_client.get(i) or {}).get("nome", "")) for i in meus_ids]
             tem_sussurro = any(i in SUSSURRO and i != 3035 for i in meus_ids) or \
@@ -651,6 +680,12 @@ class AoVivo:
                 if barato:  # só lembrete na janela: o núcleo continua sendo a prioridade
                     nota_cura = (f"Se a cura deles apertar: {itens_client[barato].get('nome')} "
                                  f"({itens_client[barato].get('preco', 0)} de ouro) num back com sobra.")
+        resolvidos = []
+        for chave, alvo in liberados:
+            iid_r, nota_r = self.item_do_alvo(chave, tipo, meus_ids, itens_client, nucleo=nucleo)
+            if iid_r and iid_r not in meus_ids:
+                resolvidos.append((chave, alvo, iid_r, nota_r))
+        liberados = [(c, a) for c, a, _, _ in resolvidos]
         falas, linha, alvo_iid, comp_possivel = [], None, None, None
         if not liberados:
             # núcleo do SEU campeão, adaptado à partida (regras.json -> "nucleo"); depois do 2º item,
@@ -714,10 +749,7 @@ class AoVivo:
                 else:
                     self._rearmar(iid, ouro, custo, itens_client)
                 break
-        for chave, alvo in liberados:
-            iid, nota_item = self.item_do_alvo(chave, tipo, meus_ids, itens_client)
-            if iid in meus_ids:
-                continue  # já tem (ex.: Chamado do Carrasco guardado como anti-cura)
+        for chave, alvo, iid, nota_item in resolvidos:
             if not iid:
                 continue
             d = itens_client[iid]
@@ -726,6 +758,8 @@ class AoVivo:
             nome = d.get("nome")
             alvo_iid = iid
             motivo = self.motivos.get(chave)
+            if nota_item:
+                motivo = f"{motivo} ({nota_item})" if motivo else nota_item
             por_que = f" — porque {motivo}" if motivo else ""
             if ouro >= custo:
                 linha = f"Próxima compra: {nome} — já dá pra comprar!{por_que}"
@@ -769,7 +803,7 @@ class AoVivo:
                 if diag and diag[0] == "sobreviver" and not defensivo_agora:
                     # ainda no começo do núcleo: o defensivo vem logo depois do 1º item
                     pergunta = f"Do que você precisa? Sobreviver, {diag[1]}. Fica mais atrás nas lutas;" \
-                               f" o item defensivo entra depois do seu primeiro item."
+                               f" o item defensivo completo entra como 3º item."
                 elif diag and diag[0] == "sobreviver":
                     pergunta = f"Do que você precisa? Sobreviver: {diag[1]}."
                 elif not nucleo and liberados:
