@@ -563,7 +563,11 @@ class Coach:
         secoes.append(("Visão geral", geral))
 
         # o que muda entre vitória e derrota (é aqui que está o que decide seus jogos)
+        for r in base:  # mortes depois da lane = total - antes dos 15
+            if r.get("mortes_cedo") is not None:
+                r["mortes_tarde"] = max(r["d"] - r["mortes_cedo"], 0)
         comparar = [("d", "mortes por jogo", "{:.1f}", -1), ("mortes_cedo", "mortes antes dos 15 min", "{:.1f}", -1),
+                    ("mortes_tarde", "mortes depois dos 15 min", "{:.1f}", -1),
                     ("cs_min", "CS/min", "{:.1f}", 1), ("cs10", "CS aos 10 min", "{:.0f}", 1),
                     ("dif_ouro15", "ouro contra o seu oponente aos 15 min", "{:+.0f}", 1),
                     ("kp", "participação nos abates", "{:.0%}", 1), ("dano_time", "parte do dano do time", "{:.0%}", 1)]
@@ -576,8 +580,8 @@ class Coach:
                     continue
                 linhas.append(f"{rot[0].upper() + rot[1:]}: {fmt.format(mv)} nas vitórias, {fmt.format(md)} nas derrotas.")
                 escala = {"dif_ouro15": 800, "kp": 0.15, "dano_time": 0.06, "cs10": 12, "cs_min": 1.0,
-                          "d": 2.5, "mortes_cedo": 1.0}[k]
-                difs.append(((mv - md) * sentido / escala, rot, fmt.format(mv), fmt.format(md)))
+                          "d": 2.5, "mortes_cedo": 1.0, "mortes_tarde": 1.5}[k]
+                difs.append(((mv - md) * sentido / escala, rot, fmt.format(mv), fmt.format(md), k))
             secoes.append(("Vitória × derrota", linhas))
         difs.sort(reverse=True)
 
@@ -632,13 +636,29 @@ class Coach:
 
         # foco: uma coisa só, a que mais separa vitória de derrota ou a que mais se repete
         foco, fala_foco = [], None
+        conselho = {
+            "mortes_tarde": "Depois da lane, ande com o time e com visão; lado do mapa sozinho só sabendo onde estão "
+                            "os 5 deles, e na luta fique atrás da sua frontline.",
+            "d": "Morra menos: na luta, fique atrás da frontline batendo no mais perto e guarde o flash pra quem pular em você.",
+            "mortes_cedo": "Na lane, olhe o mapa a cada wave e recue quando o jungle deles sumir.",
+            "cs_min": "No meio do jogo, pegue a wave do lado antes de ir pra luta e farme o caminho de volta.",
+            "cs10": "Last hit primeiro, troca depois: não perca minion pra trocar e treine farm sob torre.",
+            "dif_ouro15": "Nas lanes difíceis, jogue pro farm e pro seu pico de item em vez de trocar.",
+            "kp": "Depois da lane, esteja nas lutas dos dragões e do Barão com o time.",
+            "dano_time": "Feche os itens de dano mais cedo e, na luta, fique no alcance máximo batendo sem parar."}
         if difs and difs[0][0] >= 1:
-            _, rot, mv, md = difs[0]
+            _, rot, mv, md, k = difs[0]
             foco.append(f"O que mais separa suas vitórias das derrotas é {rot}: {mv} quando você ganha, {md} quando perde.")
-        if problemas:
+            if difs[0][0] >= 1.2 and k in conselho:   # o que DECIDE seus jogos vem antes do que só se repete
+                foco.append(f"Foco das próximas partidas: {conselho[k]}")
+                fala_foco = conselho[k].split(";")[0].split(":")[0]
+        if problemas and not fala_foco:
             c, txt, dica = problemas[0]
             foco.append(f"Foco das próximas partidas: {dica}")
             fala_foco = dica.split(";")[0].split(":")[0]
+        elif problemas:
+            c, txt, dica = problemas[0]
+            foco.append(f"Depois disso: {dica}")
         if foco:
             secoes.insert(1, ("⭐ Foco", foco))
 
