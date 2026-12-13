@@ -971,7 +971,7 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         txt += " no 1x1" if n_ini == 1 else f" ({n_ini} inimigos)"
         txt += f", {onde}"
         if nv_ele - nv_eu >= 2:
-            txt += f", {nv_ele - nv_eu} níveis abaixo dele"
+            txt += f", {nv_ele - nv_eu} níveis abaixo {art(assassino, 'do')} {assassino}"
         if bolso >= 1200:
             txt += f", com {bolso:,} de ouro no bolso"
         if primeiro:
