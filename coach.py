@@ -885,8 +885,14 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         # lição
         if m < 14 and n_ini >= 3:
             tipo, licao = "gank", "Na lane, olhe o minimapa a cada wave; sem visão no rio, jogue atrás da wave."
-        elif "selva deles" in onde or "do lado deles" in onde:
-            tipo, licao = "fundo", "ADC não entra na selva/lado deles sem visão e sem o time na frente."
+        elif "selva deles" in onde or "base deles" in onde:
+            tipo, licao = "fundo", "ADC não entra na selva deles sem visão e sem o time na frente."
+        elif "do lado deles" in onde:
+            tipo, licao = "avancado", ("Lane empurrada até a torre deles sem visão: é onde o jungle deles te pega. "
+                                       "Empurre e recue, ou só fique lá com sentinela no rio.")
+        elif m < 14 and n_ini == 2 and "bot lane" in onde:
+            tipo, licao = "2x2", (f"Troca perdida no 2x2 da lane: respeite o engage do suporte deles e o pico "
+                                  f"{art(assassino, 'do')} {assassino} (nível 2, 3 e 6, e quando fecha item).")
         elif primeiro:
             tipo, licao = "primeiro", "Na luta, você estava na frente: deixe a frontline entrar primeiro e bata no mais perto."
         elif n_ini == 1 and m < 14:
@@ -908,7 +914,13 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         pare.append((4, f"Tomar gank na lane ({tipos['gank']}x com 3+ inimigos antes dos 14 min). Quando o jungle "
                         "deles some do mapa ou a sua sentinela do rio acaba, recue pra trás da wave."))
     if tipos.get("fundo", 0) >= 1:
-        pare.append((4, f"Morrer no lado deles do mapa ({tipos['fundo']}x). ADC sem visão na selva deles é abate de graça."))
+        pare.append((4, f"Morrer na selva deles ({tipos['fundo']}x). ADC sem visão na selva deles é abate de graça."))
+    if tipos.get("avancado", 0) >= 2:
+        pare.append((3, f"Morrer com a lane empurrada até a torre deles ({tipos['avancado']}x). Empurre e recue "
+                        "se não houver sentinela no rio."))
+    if tipos.get("2x2", 0) >= 2:
+        pare.append((3, f"Perder trocas no 2x2 da lane ({tipos['2x2']}x). Antes de trocar, confira o nível de vocês "
+                        "contra o deles e onde está o engage do suporte deles."))
     if tipos.get("primeiro", 0) >= 2:
         pare.append((4, f"Ser o primeiro a cair nas lutas ({tipos['primeiro']}x). Posicione atrás da sua frontline "
                         "e guarde o flash pra quem pular em você."))
