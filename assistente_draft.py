@@ -329,7 +329,7 @@ class Analise:
         g = {k for k, s in self.grupos.items() if chave in s}
         if "tank" in funcoes or estilo.get("durability", 0) >= 3:
             g.add("tanque")
-        if "assassin" in funcoes:
+        if "assassin" in funcoes and "marksman" not in funcoes:  # Vayne/Kai'Sa têm 'assassin', mas são ADC
             g.add("mergulho")
         return {"id": cid, "nome": nome, "chave": chave, "dano": dano, "funcoes": funcoes,
                 "grupos": g, "cc": estilo.get("crowdControl", 1),

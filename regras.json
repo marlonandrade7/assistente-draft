@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-12",
+ "versao": "2026-12-13",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1018,7 +1018,7 @@
   {
    "cond": "cura",
    "min": 2,
-   "AD": "Muita cura deles: anti-cura como 3º item (Lembrete Mortal). Se apertar antes, só o Chamado do Carrasco (800) depois do 1º item — nunca de primeiro item.",
+   "AD": "Muita cura deles: anti-cura como 3º item (Lembrete Mortal, que também dá penetração; com Dominik não dá, o jogo só deixa um dos dois: aí é só o Chamado do Carrasco). Se o seu time já corta cura, foque em dano. Se apertar antes, só o Chamado do Carrasco (800) depois do 1º item — nunca de primeiro item.",
    "AP": "Muita cura deles: Morellonomicon como 3º item; se apertar, Orbe do Oblívio depois do 1º item.",
    "fala": "anti-cura só depois do segundo item"
   },
@@ -1032,7 +1032,7 @@
   {
    "cond": "tanque",
    "min": 2,
-   "AD": "Muito tanque: feche os 2 itens de dano e vá de Lembranças do Lorde Dominik como 3º; on-hit vai de Lâmina do Rei Destruído.",
+   "AD": "Muito tanque: feche os 2 itens de dano e vá de Lembranças do Lorde Dominik como 3º (com muita cura deles, o Lembrete Mortal no lugar: dá penetração e anti-cura); on-hit vai de Lâmina do Rei Destruído.",
    "AP": "Muito tanque: Cajado do Vazio como 3º item.",
    "fala": "penetração como terceiro item"
   },

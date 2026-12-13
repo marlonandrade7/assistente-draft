@@ -151,6 +151,45 @@ def normalizar_eog(eog):
             "jogadores": jogadores, "meu_pid": meu_pid}
 
 
+# ---------------------------------------------------------------- notas
+def _letra(pts, cortes):
+    for letra, corte in zip("SABC", cortes):
+        if pts >= corte:
+            return letra
+    return "D"
+
+
+def notas(m):
+    """Duas notas que dizem coisas diferentes (uma só esconde o que importa):
+    IMPACTO = o quanto você carregou (dano no time e no jogo, participação, KDA, eficiência, resultado);
+    FUNDAMENTOS = o que dá pra treinar (farm, mortes, lane, visão, build).
+    m: parte_dano, rank_jogo, kp, kda, dano_ouro_rel, vitoria, cs_min, cs10, mortes_10min, mortes_cedo,
+       dif_ouro15, visao_min, build_ok, build_faltou."""
+    i = 0.0
+    p = m["parte_dano"]
+    i += 3 if p >= 0.30 else 2 if p >= 0.25 else 1 if p >= 0.20 else -2 if p < 0.15 else 0
+    i += 2 if m.get("rank_jogo") == 1 else 1 if (m.get("rank_jogo") or 9) <= 3 else 0
+    i += 2 if m["kp"] >= 0.60 else 1 if m["kp"] >= 0.50 else -1 if m["kp"] < 0.40 else 0
+    i += 2 if m["kda"] >= 4 else 1 if m["kda"] >= 3 else -2 if m["kda"] < 1.5 else 0
+    i += 1 if m.get("dano_ouro_rel", 1) >= 1.15 else -1 if m.get("dano_ouro_rel", 1) < 0.8 else 0
+    i += 1 if m["vitoria"] else 0
+    f = 0.0
+    cs = m["cs_min"]
+    f += 3 if cs >= 8 else 2 if cs >= 7 else 0 if cs >= 6 else -2 if cs >= 5 else -3
+    c10 = m.get("cs10")
+    if c10 is not None:
+        f += 2 if c10 >= 80 else 1 if c10 >= 70 else 0 if c10 >= 60 else -1 if c10 >= 50 else -2
+    mm = m["mortes_10min"]
+    f += 2 if mm <= 1.2 else 0 if mm <= 2.0 else -1 if mm <= 2.8 else -2
+    f += -2 if (m.get("mortes_cedo") or 0) >= 3 else 0
+    d15 = m.get("dif_ouro15")
+    if d15 is not None:
+        f += 2 if d15 >= 800 else -2 if d15 <= -800 else 0
+    f += 1 if m["visao_min"] >= 0.7 else -1 if m["visao_min"] < 0.4 else 0
+    f += min(m.get("build_ok", 0), 2) - min(m.get("build_faltou", 0), 2)
+    return _letra(i, (8, 5, 2, -1)), _letra(f, (6, 3, 0, -3))
+
+
 # ---------------------------------------------------------------- análise
 class Coach:
     def __init__(self, regras, pasta, analise):
@@ -349,10 +388,15 @@ class Coach:
             if iid:
                 cats |= self._cat_item(nomes_itens.get(iid, ""))
         if nomes_itens and minutos >= 27:  # item de situação é 3º/4º item: só cobra em jogo longo
+            time_corta = [p for p in time_meu if p is not eu and (
+                any(self._cat_item(nomes_itens.get(i, "")) & {"anticura"} for i in p["itens"] if i)
+                or 14 in (p.get("feiticos") or []))]
             for cond, motivo in conds.items():
                 cat = COND_ITEM.get(cond)
                 if not cat:
                     continue
+                if cond == "cura" and cat not in cats and time_corta:
+                    continue  # o time já cortava cura: seu ouro foi pra dano, certo
                 if cat in cats:
                     bom.append((2, f"Build certa: comprou {COND_TEXTO[cond]}, {motivo}."))
                 else:
@@ -393,14 +437,24 @@ class Coach:
         self._salvar_hist(reg)
 
         # nota (só pra dar um norte)
-        pontos = sum(p for p, _ in bom) - sum(p for p, _ in ruim) + (1.5 if eu["vitoria"] else 0)
-        nota = "S" if pontos >= 9 else "A" if pontos >= 5 else "B" if pontos >= 1 else "C" if pontos >= -4 else "D"
+        todos = sorted(jg["jogadores"], key=lambda p: -p["dano"])
+        n_imp, n_fund = notas({
+            "parte_dano": parte_dano, "rank_jogo": todos.index(eu) + 1, "kp": kp, "kda": kda,
+            "dano_ouro_rel": dano_ouro / max(med_dano_ouro, 0.01), "vitoria": eu["vitoria"], "cs_min": cs_min,
+            "cs10": cs10, "mortes_10min": eu["d"] / minutos * 10, "mortes_cedo": mortes_cedo if timeline else None,
+            "dif_ouro15": dif_ouro15, "visao_min": visao_min,
+            "build_ok": sum(1 for _, t in bom if t.startswith("Build certa")),
+            "build_faltou": sum(1 for _, t in ruim if t.startswith("Faltou"))})
+        nota = f"impacto {n_imp}, fundamentos {n_fund}"
+        if todos.index(eu) == 0:
+            bom = [b for b in bom if not b[1].startswith("Maior dano do time")]
+            bom.append((3, f"Maior dano da partida inteira ({eu['dano']:,}), dos 10 jogadores."))
         bom.sort(key=lambda x: -x[0])
         ruim.sort(key=lambda x: -x[0])
         res = "Vitória" if eu["vitoria"] else "Derrota"
         fila = FILAS.get(jg.get("fila"))
         titulo = (f"{res} de {meu_nome} — {eu['k']}/{eu['d']}/{eu['a']} (KDA {kda:.1f}), "
-                  f"{int(minutos)} min{' — ' + fila if fila else ''} — nota {nota}")
+                  f"{int(minutos)} min{' — ' + fila if fila else ''} — {nota}")
         secoes = [("Resumo da partida", [titulo] + ([f"Lane contra {opo_nome}."] if opo_nome else [])
                    + ([f"Você jogou de {rota}: farm e dano foram avaliados de acordo com a rota."] if not de_adc else []))]
         if bom:
@@ -435,7 +489,9 @@ class Coach:
         def min1(t):
             t = curta(t)
             return t[0].lower() + t[1:] if t else t
-        fala = f"{res} de {self.analise.falar_nome(info['chave'])}, nota {nota}."
+        fala = (f"{res} de {self.analise.falar_nome(info['chave'])}. Impacto {n_imp}"
+                + (", você carregou" if n_imp in "SA" else "") + f". Fundamentos {n_fund}"
+                + (", dá pra treinar" if n_fund in "CD" else "") + ".")
         b = [min1(t) for _, t in bom[:2]]
         r = [min1(t) for _, t in ruim if not t.startswith("O assistente")][:2]
         if b:
@@ -1076,6 +1132,23 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
     elif cs_min < R["cs_min"]["baixo"]:
         melhore.append((3, f"Farm do jogo todo: {cs_min:.1f} CS/min (meta 7+)."))
 
+    # ------------------------------------------------ notas
+    todos = sorted(jg["jogadores"], key=lambda p: -p["dano"])
+    med_do = sum(p["dano"] / max(p["ouro"], 1) for p in aliados if p is not eu) / max(len(aliados) - 1, 1)
+    n_imp, n_fund = notas({
+        "parte_dano": parte, "rank_jogo": todos.index(eu) + 1, "kp": kp, "kda": kda,
+        "dano_ouro_rel": (eu["dano"] / max(eu["ouro"], 1)) / max(med_do, 0.01), "vitoria": eu["vitoria"],
+        "cs_min": cs_min, "cs10": cs_em(10, eu["pid"]) if len(frames) > 10 else None,
+        "mortes_10min": eu["d"] / minutos * 10,
+        "mortes_cedo": sum(1 for e in mortes if e.get("timestamp", 0) <= 15 * 60000) if frames else None,
+        "dif_ouro15": (pf(15, eu["pid"]).get("totalGold", 0) - pf(15, opo["pid"]).get("totalGold", 0))
+        if opo and len(frames) > 15 else None,
+        "visao_min": eu["visao"] / minutos})
+    secoes[0][1].append(f"Notas: impacto {n_imp} (o quanto você carregou), fundamentos {n_fund} "
+                        "(farm, mortes, lane, visão).")
+    if todos.index(eu) == 0:
+        mantenha.append((3, f"Maior dano da partida inteira: {eu['dano']:,}, dos 10 jogadores."))
+
     # ------------------------------------------------ veredito
     pare.sort(key=lambda x: -x[0])
     mantenha.sort(key=lambda x: -x[0])
@@ -1088,11 +1161,13 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
     if melhore:
         veredito.append(("📈 MELHORE", [t for _, t in melhore[:5]]))
     secoes = secoes[:1] + veredito + secoes[1:]
-    fala = f"Análise detalhada da {res.lower()} de {an.falar_nome(an.info(eu['champ'])['chave'])}."
+    fala = (f"Análise detalhada da {res.lower()} de {an.falar_nome(an.info(eu['champ'])['chave'])}: "
+            f"impacto {n_imp}, fundamentos {n_fund}.")
     if pare:
         fala += " Pare imediatamente: " + pare[0][1].split(".")[0].split(" (")[0].lower() + "."
     if mantenha:
         fala += " Mantenha: " + mantenha[0][1].split(":")[0].split(" (")[0].lower() + "."
     secoes = [(t, [numeros_br(l) for l in ls]) for t, ls in secoes]
-    return {"titulo": f"Análise detalhada — {res} de {meu_nome} ({eu['k']}/{eu['d']}/{eu['a']})",
+    return {"titulo": f"Análise detalhada — {res} de {meu_nome} ({eu['k']}/{eu['d']}/{eu['a']}) — "
+                      f"impacto {n_imp}, fundamentos {n_fund}",
             "secoes": secoes, "fala": fala, "id": jg["id"]}

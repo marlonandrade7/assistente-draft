@@ -48,6 +48,9 @@ FEITICOS_PADRAO = [
 
 ANTICURA = ["Lembrete Mortal", "Mortal Reminder", "Chamado do Carrasco", "Executioner's Calling", "Morellonomicon",
             "Orbe do Oblívio", "Oblivion Orb", "Chempunk", "Quimiopunk"]
+# anti-cura que um ALIADO pode ter (item = conta 1; Incendiar = conta meio, só corta enquanto queima)
+ANTICURA_TIME = ANTICURA + ["Armadura de Espinhos", "Thornmail", "Colete de Espinhos", "Bramble Vest",
+                            "Lâmina de Quimiopunk", "Chempunk Chainsword"]
 CURA_INIMIGA = ["Céu Partido", "Sundered Sky", "Semblante Espiritual", "Spirit Visage", "Sedenta por Sangue",
                 "Bloodthirster", "Hidra Voraz", "Ravenous Hydra", "Criador de Fendas", "Riftmaker", "Ampulheta",
                 "Fio da Noite"]
@@ -66,6 +69,10 @@ ALVOS = {
             "cat": "qss"},
 }
 # ults que te prendem sem chance de reagir: só a Mercurial (ou Zhonya, se AP) salva
+# família do Último Sussurro: o jogo só deixa UM (Dominik ou Lembrete Mortal). Com um deles,
+# o anti-cura de ADC vira só o Chamado do Carrasco, e o Lembrete já conta como penetração.
+SUSSURRO = {3036, 3033, 3035}
+SUSSURRO_NOMES = ["Dominik", "Lembrete Mortal", "Mortal Reminder", "Último Sussurro", "Last Whisper"]
 URGENTE = 4  # urgência a partir da qual o item de situação fura o núcleo (entra já no próximo item)
 SUPRESSAO = {"malzahar","mordekaiser", "skarner", "warwick", "urgot"}
 # itens deles que mudam o seu jogo (pelo nome; vale pt-BR e inglês)
@@ -97,7 +104,8 @@ NUCLEO_ADC = [3031, 6676, 3153, 6672, 3046, 3094, 3085, 6675, 3124, 3072, 3508, 
 ALVOS_BARATOS = {"cura": {"AD": [3123, "Chamado do Carrasco", "Executioner's Calling"], "AP": [3916, "Orbe do Oblívio", "Oblivion Orb"]}}
 COND_ALVO = {"cura": "cura", "tanque": "pen", "mergulho": "defensivo", "ap": "rm", "ad": "defensivo"}
 CAT_NOMES = {
-    "penetracao": ["Dominik", "Último Sussurro", "Last Whisper", "Cajado do Vazio", "Void Staff", "Rompe-céu",
+    "penetracao": ["Dominik", "Último Sussurro", "Last Whisper", "Lembrete Mortal", "Mortal Reminder",
+                   "Cajado do Vazio", "Void Staff", "Rompe-céu",
                    "Serylda", "Rancor"],
     "anticura": ANTICURA,
     "defensivo": ["Anjo Guardião", "Guardian Angel", "Arco-escudo", "Shieldbow", "Zhonya", "Cimitarra Mercurial",
@@ -178,6 +186,12 @@ class AoVivo:
         self.morto_ouro = False
         self.motivos = {}          # por que cada item de situação entrou ("o Malphite tem 2 itens de armadura")
         self.diagnostico = None    # ("sobreviver", "você morreu 3 vezes pro Zed") ou None (precisa de dano)
+        self.ultimo_rec = 0
+        self.anticura_time = []
+        self.ignorados = set()     # item de situação que você preferiu não fazer (comprou outro lendário no lugar)
+        self.vezes_comp = {}       # quantas vezes já sugeriu componente pra cada item (máx. 2)
+        self.lend_antes = 0
+        self.alvo_sit = None
         self.rec_falada = {}     # quando cada mudança de build foi falada (pra não repetir o motivo logo depois)
         self.urgencia = {}         # quão urgente é cada item de situação (>= URGENTE fura o núcleo)
         self.armadura_deles = 0    # itens de armadura fechados pelo time deles (muda o núcleo pra 'muitos tanques')
@@ -377,10 +391,27 @@ class AoVivo:
         # 2) cura: itens de roubo de vida + campeões que se curam e estão bem
         cura_itens = sum(f["cura"] for f in fichas)
         curandeiros = [f for f in fichas if "cura" in f["ci"]["grupos"] and f["k"] - f["d"] >= 1]
+        # seu time já corta cura? Então seu ouro vai pra dano (a não ser que a cura deles esteja absurda)
+        fontes_time, quem_corta = 0.0, []
+        for j in dados.get("allPlayers", []):
+            if j.get("team") != eu.get("team") or j is eu:
+                continue
+            nomes_j = [_n((itens_client.get(it.get("itemID")) or {}).get("nome", "")) for it in j.get("items", [])]
+            if any(_n(x) in n for n in nomes_j for x in ANTICURA_TIME):
+                fontes_time += 1
+                quem_corta.append(j.get("championName", "?"))
+            elif "SummonerDot" in self._feiticos(j):
+                fontes_time += 0.5
+                quem_corta.append(f"{j.get('championName', '?')} (Incendiar)")
+        impossivel = cura_itens >= 4 or any(f["k"] - f["d"] >= 6 for f in curandeiros)
+        self.anticura_time = quem_corta if fontes_time >= 1 else []
         if not _tenho(meus_nomes, "anticura") and (cura_itens >= 2 or curandeiros and cura_itens >= 1
-                                                    or len(curandeiros) >= 2):
+                                                    or len(curandeiros) >= 2) and (fontes_time < 1 or impossivel):
             quem = max(fichas, key=lambda f: f["cura"] * 2 + ("cura" in f["ci"]["grupos"]) + f["perigo"] / 5)
-            pede("cura", 1 + cura_itens + len(curandeiros), f"{art(quem['nome'])} {quem['nome']} se cura muito")
+            motivo = f"{art(quem['nome'])} {quem['nome']} se cura muito"
+            if fontes_time >= 1:
+                motivo += ", tanto que só o anti-cura do seu time não segura"
+            pede("cura", 1 + cura_itens + len(curandeiros), motivo)
 
         # 3) quem está carregando o time deles e que tipo de dano ele dá
         ameaca = max(fichas, key=lambda f: f["perigo"])
@@ -427,19 +458,28 @@ class AoVivo:
                  "você tá morrendo muito, sobreviver vale mais que dano agora")
             self.diagnostico = self.diagnostico or ("sobreviver", "você tá morrendo muito")
 
+        if tipo == "AD" and "pen" in recs and "cura" in recs:
+            u_p, m_p = recs.pop("pen")
+            u_c, m_c = recs["cura"]
+            recs["cura"] = (max(u_p, u_c) + 0.5, f"{m_c} e {m_p}; o Lembrete dá anti-cura e penetração juntos")
         ordem = sorted(recs.items(), key=lambda kv: -kv[1][0])
         self.alvos_vivos = [k for k, _ in ordem]
         self.motivos = {k: m for k, (u, m) in ordem}
         self.urgencia = {k: u for k, (u, m) in ordem}
 
         linhas, falas = [], []
+        meus_ids_b = [i.get("itemID") for i in eu.get("items", [])]
         for chave, (urg, motivo) in ordem:
-            iid = self._achar_item(ALVOS[chave][tipo], itens_client)
+            iid, nota_item = self.item_do_alvo(chave, tipo, meus_ids_b, itens_client)
+            if nota_item:
+                motivo = f"{motivo} ({nota_item})"
             nome_item = (itens_client.get(iid) or {}).get("nome") or ALVOS[chave][tipo][1]
             linhas.append(f"{nome_item}: {motivo}." + (" (urgente)" if urg >= URGENTE else ""))
             marca = ("rec", chave)
-            if marca not in self.alertas and t >= 150 and not falas:  # uma mudança por vez
+            if marca not in self.alertas and t >= 150 and not falas \
+                    and time.time() - self.ultimo_rec >= 45:  # uma mudança por vez, com espaço entre elas
                 self.alertas.add(marca)
+                self.ultimo_rec = time.time()
                 self.rec_falada[chave] = time.time()
                 item_fala = self.apelido(iid, itens_client) if iid else nome_item
                 if urg >= URGENTE:
@@ -447,6 +487,8 @@ class AoVivo:
                 else:
                     falas.append(f"Pra depois do núcleo: {item_fala}, porque {motivo}")
 
+        if self.anticura_time and "cura" not in recs and cura_itens >= 2:
+            linhas.append(f"Anti-cura: seu time já tem ({', '.join(self.anticura_time)}). Seu ouro vai pra dano.")
         # compras deles que mudam o seu jogo (só se não falou de build agora; no máximo a cada 30 s)
         for f in fichas:
             if falas:
@@ -476,6 +518,18 @@ class AoVivo:
         alvo = {_n(x) for x in chaves if isinstance(x, str)}
         achados = [i for i, d in itens_client.items() if _n(d.get("nome", "")) in alvo and d.get("preco", 0) > 0]
         return min(achados) if achados else None
+
+    def item_do_alvo(self, chave, tipo, meus_ids, itens_client):
+        """O item que resolve o pedido. Anti-cura de ADC com Dominik já comprado: o Lembrete não dá
+        (mesma família do Sussurro), então é o Chamado do Carrasco, que fica como item final."""
+        if chave == "cura" and tipo == "AD":
+            nomes = [_n((itens_client.get(i) or {}).get("nome", "")) for i in meus_ids]
+            tem_sussurro = any(i in SUSSURRO and i != 3035 for i in meus_ids) or \
+                any(_n(x) in n for n in nomes for x in SUSSURRO_NOMES[:1])
+            if tem_sussurro:
+                return self._achar_item(ALVOS_BARATOS["cura"]["AD"], itens_client), \
+                    "com o Dominik, o Lembrete não dá: o jogo só deixa um da família do Sussurro"
+        return self._achar_item(ALVOS[chave][tipo], itens_client), None
 
     def apelido(self, iid, itens_client):
         """Nome curto pra voz: 'o Gume', 'a Coletora'. Sem apelido, usa o nome do client."""
@@ -540,12 +594,17 @@ class AoVivo:
         # Cura pesada deles libera só o componente barato (Chamado do Carrasco) depois do 1º item.
         est = self.estado(dados, eu, itens_client)
         nucleo = est["lendarios"] < 2
-        if est["rotulo"] == "atrás" and "defensivo" in pedidos:
-            pedidos.remove("defensivo")
-            pedidos.insert(0, "defensivo")
+        # a ordem já vem por urgência (ler_build_deles), igual à que a voz anuncia
+        # comprou outro lendário enquanto ela pedia um item de situação: você escolheu outro caminho,
+        # ela para de insistir nele (continua só na janela)
+        if est["lendarios"] > self.lend_antes and self.alvo_sit:
+            chave_ant, iid_ant = self.alvo_sit
+            if iid_ant not in meus_ids:
+                self.ignorados.add(chave_ant)
+        self.lend_antes = est["lendarios"]
         liberados, nota_cura = [], None
         for chave in pedidos:
-            if tenho(ALVOS[chave]["cat"]):
+            if tenho(ALVOS[chave]["cat"]) or chave in self.ignorados:
                 continue
             if not nucleo:
                 liberados.append((chave, ALVOS[chave]))
@@ -559,7 +618,7 @@ class AoVivo:
                 if barato:  # só lembrete na janela: o núcleo continua sendo a prioridade
                     nota_cura = (f"Se a cura deles apertar: {itens_client[barato].get('nome')} "
                                  f"({itens_client[barato].get('preco', 0)} de ouro) num back com sobra.")
-        falas, linha, alvo_iid = [], None, None
+        falas, linha, alvo_iid, comp_possivel = [], None, None, None
         if not liberados:
             # núcleo do SEU campeão, adaptado à partida (regras.json -> "nucleo"); depois do 2º item,
             # se nada de situação estiver pedido, segue pro 3º item do núcleo em vez de ficar calada
@@ -596,8 +655,10 @@ class AoVivo:
                     cabem = [c for c in faltam if 900 <= itens_client[c].get("preco", 0) <= ouro]
                     if cabem:
                         comp = max(cabem, key=lambda c: itens_client[c].get("preco", 0))
-                        if self.ouro_avisado.get(iid) not in ("inteiro", comp):
+                        comp_possivel = comp
+                        if self.ouro_avisado.get(iid) not in ("inteiro", comp) and self.vezes_comp.get(iid, 0) < 2:
                             self.ouro_avisado[iid] = comp
+                            self.vezes_comp[iid] = self.vezes_comp.get(iid, 0) + 1
                             falas.append((2, f"Dá pra comprar {self.apelido(comp, itens_client)}, que vira "
                                              f"{self.apelido(iid, itens_client).split(' ', 1)[-1]}"))
                     self._rearmar(iid, ouro, custo, itens_client)
@@ -621,7 +682,9 @@ class AoVivo:
                     self._rearmar(iid, ouro, custo, itens_client)
                 break
         for chave, alvo in liberados:
-            iid = self._achar_item(alvo[tipo], itens_client)
+            iid, nota_item = self.item_do_alvo(chave, tipo, meus_ids, itens_client)
+            if iid in meus_ids:
+                continue  # já tem (ex.: Chamado do Carrasco guardado como anti-cura)
             if not iid:
                 continue
             d = itens_client[iid]
@@ -646,12 +709,17 @@ class AoVivo:
                 cabem = [c for c in faltam if 900 <= itens_client[c].get("preco", 0) <= ouro]
                 if cabem:
                     comp = max(cabem, key=lambda c: itens_client[c].get("preco", 0))
-                    if self.ouro_avisado.get(iid) not in ("inteiro", comp):
+                    comp_possivel = comp
+                    if self.ouro_avisado.get(iid) not in ("inteiro", comp) and self.vezes_comp.get(iid, 0) < 2:
                         self.ouro_avisado[iid] = comp
+                        self.vezes_comp[iid] = self.vezes_comp.get(iid, 0) + 1
                         falas.append((2, f"Dá pra comprar {self.apelido(comp, itens_client)}, que vira "
                                          f"{self.apelido(iid, itens_client).split(' ', 1)[-1]}"))
                 self._rearmar(iid, ouro, custo, itens_client)  # gastou: pode avisar de novo depois
+            self.alvo_sit = (chave, iid)
             break
+        if not liberados:
+            self.alvo_sit = None
         da_pra = linha is not None and ("já dá pra comprar!" in linha or "já dá pra fechar!" in linha)
         if nucleo and not liberados and linha is None:
             linha = f"Fase da build: núcleo — feche seus itens de dano ({est['lendarios']} de 2)."
@@ -675,6 +743,9 @@ class AoVivo:
                     pergunta = "Do que você precisa? Dano: feche seu núcleo."
                 if da_pra and item:
                     falas.append((2, f"{pergunta} Aproveita a base e fecha {item}"))
+                elif item and comp_possivel:
+                    falas.append((2, f"{pergunta} Aproveita a base: compra {self.apelido(comp_possivel, itens_client)}"
+                                     f", que vira {item.split(' ', 1)[-1]}"))
                 elif item:
                     falas.append((2, f"{pergunta} Vai juntando " + ("pro " + item[2:] if item.startswith("o ") else "pra " + item[2:] if item.startswith("a ") else "pra " + item)))
                 else:
