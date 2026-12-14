@@ -271,7 +271,7 @@ def dados_macro(jg, timeline, eu):
         pos = pfm(m).get("position")
         local = DRAGAO_POS if e.get("monsterType") == "DRAGON" else BARAO_POS
         longe = not pos or _dist((pos.get("x", 0), pos.get("y", 0)), local) > 5000
-        perdidos += morto or longe
+        perdidos += morto or (longe and t >= 14 * 60000)
     minutos_tarde = max(jg["duracao"] / 60.0 - 15, 1)
     return {"mortes_cedo": cedo, "mortes_tarde_10min": tarde / minutos_tarde * 10 if jg["duracao"] > 20 * 60 else None,
             "mortes_tarde": tarde, "mortes_bolso": bolso, "obj_perdidos": perdidos}
@@ -1259,10 +1259,10 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
     for e in sorted(obj_eventos, key=lambda e: e.get("timestamp", 0)):
         if e.get("type") != "ELITE_MONSTER_KILL":
             continue
-        if ultimo_obj and e.get("monsterType") == ultimo_obj.get("monsterType") == "HORDE" \
-                and e.get("timestamp", 0) - ultimo_obj.get("timestamp", 0) <= 60000:
-            continue   # as 3 Vastilarvas de uma vez contam como um objetivo só
-        ultimo_obj = e
+        if e.get("monsterType") == "HORDE":
+            if ultimo_obj and e.get("timestamp", 0) - ultimo_obj.get("timestamp", 0) <= 90000:
+                continue   # as Vastilarvas de uma leva contam como um objetivo só (mesmo com dragão no meio)
+            ultimo_obj = e
         t = e.get("timestamp", 0)
         m = int(t // 60000)
         quem = "nós" if time_de.get(e.get("killerId")) == meu_time else "eles"
@@ -1273,7 +1273,8 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
         local = DRAGAO_POS if alvo == "Dragão" else BARAO_POS if alvo in ("Barão", "Arauto", "Atakhan") else None
         perto = pos and local and _dist((pos.get("x", 0), pos.get("y", 0)), local) <= 5000
         situacao = "você estava morto" if morto else "você estava lá" if perto else f"você estava longe ({_regiao(pos, meu_time)})"
-        if alvo in ("Dragão", "Barão") and not morto and not perto and quem == "eles":
+        # na fase de rota (antes dos 14), ADC na bot quando o dragão sai é decisão do jungle/suporte: não cobra
+        if alvo in ("Dragão", "Barão") and not morto and not perto and quem == "eles" and t >= 14 * 60000:
             longe_obj += 1
         linhas_o.append(f"{_mm(t)} — {alvo} pra {quem}; {situacao}.")
     torres = [e for e in obj_eventos if e.get("type") == "BUILDING_KILL"]
