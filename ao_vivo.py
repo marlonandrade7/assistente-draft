@@ -92,7 +92,7 @@ ITENS_AVISO = [
     {"nomes": ["Arco-escudo Imortal", "Immortal Shieldbow"], "quando": "sempre",
      "fala": "{O} {champ} tem Arco-escudo: o primeiro burst vira escudo, a luta com ele é mais longa."},
     {"nomes": ["Véu da Banshee", "Banshee"], "quando": "sempre",
-     "fala": "{O} {champ} tem Banshee: a primeira skill nele é bloqueada, gaste uma barata antes."},
+     "fala": "{O} {champ} tem Banshee: a primeira skill nesse alvo é bloqueada, gaste uma barata antes."},
     {"nomes": ["Lembrete Mortal", "Mortal Reminder", "Quimiopunk", "Chempunk"], "quando": "cura",
      "fala": "{O} {champ} comprou anti-cura: sua cura vai render menos nas lutas."},
 ]
@@ -539,9 +539,10 @@ class AoVivo:
         meus_lend = sum(1 for c, p, _ in meus if p >= 2200 and "Boots" not in c)
         if adc and t >= 300 and not falas:
             nome_a = f"{art(adc['nome'])} {adc['nome']}"
-            if meus_lend > adc["lend"] and ("pico", meus_lend) not in self.alertas:
-                self.alertas.add(("pico", meus_lend))
-                falas.append(f"Você tá com {meus_lend - adc['lend']} item a mais que {nome_a}: "
+            dif_i = meus_lend - adc["lend"]
+            if dif_i > 0 and ("pico", dif_i) not in self.alertas:   # só quando a vantagem AUMENTA
+                self.alertas.add(("pico", dif_i))
+                falas.append(f"Você tá com {dif_i} {'item' if dif_i == 1 else 'itens'} a mais que {nome_a}: "
                              "hora de forçar a troca ou o objetivo.")
             elif adc["lend"] > meus_lend and ("respeita", adc["lend"]) not in self.alertas:
                 self.alertas.add(("respeita", adc["lend"]))
