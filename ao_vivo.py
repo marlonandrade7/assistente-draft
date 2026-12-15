@@ -205,6 +205,7 @@ class AoVivo:
         self.motivos = {}          # por que cada item de situação entrou ("o Malphite tem 2 itens de armadura")
         self.diagnostico = None    # ("sobreviver", "você morreu 3 vezes pro Zed") ou None (precisa de dano)
         self.ultimo_rec = 0
+        self.estado_vivos = None
         self.anticura_time = []
         self.ignorados = set()     # item de situação que você preferiu não fazer (comprou outro lendário no lugar)
         self.vezes_comp = {}       # quantas vezes já sugeriu componente pra cada item (máx. 2)
@@ -537,7 +538,8 @@ class AoVivo:
         adc = next((f for f in fichas if f["j"].get("position") == "BOTTOM"), None) or \
             next((f for f in fichas if f["ci"]["chave"] in self.analise.match), None)
         meus_lend = sum(1 for c, p, _ in meus if p >= 2200 and "Boots" not in c)
-        if adc and t >= 300 and not falas:
+        mo = self.momento(dados, eu)
+        if adc and t >= 300 and not falas and mo["vivos_nos"] >= mo["vivos_eles"]:
             nome_a = f"{art(adc['nome'])} {adc['nome']}"
             dif_i = meus_lend - adc["lend"]
             if dif_i > 0 and ("pico", dif_i) not in self.alertas:   # só quando a vantagem AUMENTA
@@ -568,6 +570,31 @@ class AoVivo:
         alvo = {_n(x) for x in chaves if isinstance(x, str)}
         achados = [i for i, d in itens_client.items() if _n(d.get("nome", "")) in alvo and d.get("preco", 0) > 0]
         return min(achados) if achados else None
+
+    def momento(self, dados, eu):
+        """Quem está vivo de cada lado (igual ao placar do TAB) e se é momento decisivo
+        (vantagem de 2+ vivos, Barão nosso ativo, inibidor deles caído): aí ouro parado não é erro."""
+        jogadores = dados.get("allPlayers", [])
+        t = (dados.get("gameData") or {}).get("gameTime", 0) or 0
+        nos = [j for j in jogadores if j.get("team") == eu.get("team")]
+        eles = [j for j in jogadores if j.get("team") != eu.get("team")]
+        vivos_nos = sum(1 for j in nos if not j.get("isDead"))
+        vivos_eles = sum(1 for j in eles if not j.get("isDead"))
+        respawn_eles = max([j.get("respawnTimer", 0) or 0 for j in eles if j.get("isDead")] or [0])
+        nomes_nos = {_n(str(j.get(k, "")).split("#")[0]) for j in nos
+                     for k in ("riotIdGameName", "summonerName", "riotId", "championName") if j.get(k)}
+        barao = inib = False
+        for ev in (dados.get("events") or {}).get("Events", []) or []:
+            quando = ev.get("EventTime", 0)
+            if ev.get("EventName") == "BaronKill" and t - quando <= 180 \
+                    and _n(str(ev.get("KillerName", "")).split("#")[0]) in nomes_nos:
+                barao = True
+            elif ev.get("EventName") == "InhibKilled" and t - quando <= 300:
+                lado_inib = "ORDER" if "_T1_" in str(ev.get("InhibKilled")) else "CHAOS"
+                inib = inib or lado_inib != eu.get("team")
+        decisivo = vivos_nos - vivos_eles >= 2 or barao or inib
+        return {"vivos_nos": vivos_nos, "vivos_eles": vivos_eles, "respawn_eles": respawn_eles,
+                "decisivo": decisivo, "barao": barao, "inib": inib}
 
     def item_do_alvo(self, chave, tipo, meus_ids, itens_client, nucleo=False):
         """O item que resolve o pedido. Anti-cura de ADC com Dominik já comprado: o Lembrete não dá
@@ -826,9 +853,29 @@ class AoVivo:
             self.morto_ouro = True
         else:
             self.morto_ouro = False
+            mo = self.momento(dados, eu)
+            # quantos vivos de cada lado (só depois da fase de rota, quando a luta é de time)
+            if t >= 840 and cfg.get("aviso_vivos", True):
+                nos_v, eles_v = mo["vivos_nos"], mo["vivos_eles"]
+                if nos_v == 1 and eles_v >= 2:
+                    estado_v, fala_v, prio_v = ("so", eles_v), \
+                        f"Você é o único vivo e eles têm {eles_v}: recua e espera o time voltar.", 1
+                elif eles_v - nos_v >= 2:
+                    estado_v, fala_v, prio_v = ("menos", nos_v, eles_v), \
+                        f"Vocês estão {nos_v} contra {eles_v}: não força, segura a torre.", 1
+                elif nos_v - eles_v >= 2 and eles_v <= 3:
+                    seg = int(mo["respawn_eles"])
+                    estado_v, fala_v, prio_v = ("mais", nos_v, eles_v), \
+                        f"Vocês estão {nos_v} contra {eles_v}" + (f" por uns {seg} segundos" if seg >= 10 else "") \
+                        + ": hora de forçar torre ou objetivo.", 2
+                else:
+                    estado_v, fala_v, prio_v = None, None, None
+                if estado_v and estado_v != self.estado_vivos and self._pode("vivos", 15):
+                    falas.insert(0, (prio_v, fala_v))
+                self.estado_vivos = estado_v
             limite = cfg.get("aviso_ouro", 1600)
             if not falas and (linha is None or da_pra) and limite and ouro >= limite and t > 240 \
-                    and self._pode("ouro", 180):
+                    and not mo["decisivo"] and self._pode("ouro", 180):
                 if da_pra:
                     falas.append((3, f"Ouro parado, se a wave deixar, volta e fecha {self.apelido(alvo_iid, itens_client)}"))
                 else:

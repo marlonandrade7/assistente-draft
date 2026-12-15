@@ -107,6 +107,10 @@ ALERTAS QUE MUDAM A LUTA (voz, cada um uma vez):
   trocar o totem pela Lente Azul (uma vez; "dica_lente": false desliga).
 - Foco de hoje: no começo de cada partida ela lembra o ponto nº 1 da sua última análise ("foco_inicio": false desliga).
 - Comemorações ("Double kill!") ficam desligadas; "comemorar": true liga.
+- Vivos de cada lado (depois dos 14 min): "Você é o único vivo e eles têm 3: recua" / "Vocês estão 2 contra 4:
+  não força" / "Vocês estão 5 contra 2 por uns 28 segundos: hora de forçar". "aviso_vivos": false desliga.
+- Momento decisivo (vantagem de vivos, Barão nosso, inibidor deles caído, fim de jogo ganho): ela não cobra
+  ouro parado, nem ao vivo nem na análise detalhada.
 
 PATCH
 Os dados dos campeões (tipo de dano, função, tanques) vêm do próprio client, então acompanham o patch sozinhos.

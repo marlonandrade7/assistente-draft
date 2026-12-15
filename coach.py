@@ -1227,10 +1227,22 @@ def analise_detalhada(coach, jogo, timeline, puuid, itens_det, regras):
             if fora:
                 linhas_c.append(f"Fora do núcleo do patch: {', '.join(fora)} (núcleo: "
                                 + " → ".join(nome_item(e["padrao"]) for e in nuc) + ").")
-        # ouro parado: 2+ minutos seguidos com 1.500+ no bolso, vivo
+        # ouro parado: 2+ minutos seguidos com 1.500+ no bolso, vivo; fora dos momentos decisivos
+        # (Barão nosso, inibidor deles caindo, fim de jogo ganho): aí ficar era o certo
+        decisivo = set()
+        for e in eventos:
+            mm = int(e.get("timestamp", 0) // 60000)
+            if time_de.get(e.get("killerId")) != meu_time:
+                continue
+            if e.get("type") == "ELITE_MONSTER_KILL" and e.get("monsterType") == "BARON_NASHOR":
+                decisivo |= set(range(mm, mm + 4))
+            elif e.get("type") == "BUILDING_KILL" and e.get("buildingType") == "INHIBITOR_BUILDING":
+                decisivo |= set(range(mm, mm + 5))
+        if eu["vitoria"]:
+            decisivo |= set(range(len(frames) - 3, len(frames) + 1))
         parado, seq = [], []
         for m in range(1, len(frames)):
-            if pf(m, eu["pid"]).get("currentGold", 0) >= 1500:
+            if pf(m, eu["pid"]).get("currentGold", 0) >= 1500 and m not in decisivo:
                 seq.append(m)
             else:
                 if len(seq) >= 2:
