@@ -907,6 +907,20 @@ class Analise:
                                          f"{melhor['nome']} do banco, {mot_b[0]}", melhor["chave"]))
                 else:
                     linhas.append("Nada no banco é claramente melhor: fique com o seu.")
+            # troca com aliado: o time continua o mesmo, então só conta o quanto o campeão rende NA SUA MÃO
+            # (força no ARAM + estar no seu pool). Nunca lê nomes de jogador: fala pelo campeão.
+            def na_mao(i):
+                n = self.meta_aram.get(i["chave"], 3)
+                return (n - 3) + (1 if i["chave"] in self.pool else 0) + (0.5 if i["chave"] in self.perfis else 0), n
+            meu_v, _ = na_mao(minha)
+            trocas = sorted(((na_mao(a), a) for a in ali_inf), key=lambda x: -x[0][0])
+            if trocas and trocas[0][0][0] >= meu_v + 1.5:
+                (v_a, n_a), a = trocas[0]
+                motivo = f"tier {NOTA_TXT[n_a]} no ARAM" + (", é do seu pool" if a["chave"] in self.pool else "")
+                linhas.append(f"Troca com aliado: {cm.art(a['nome'])} {a['nome']} do seu time rende mais na sua mão "
+                              f"({motivo}). Peça a troca no chat; ela só aparece se você tiver esse campeão.")
+                out["falas"].append(("aram_aliado", f"Peça a troca {cm.art(a['nome'], 'do')} {a['nome']} no chat, {motivo}",
+                                     a["chave"]))
             out["secoes"].append((f"Seu campeão no ARAM — tier {NOTA_TXT[nota_eu]}", linhas))
             if ranking:
                 out["secoes"].append(("Banco", [f"{b['nome']} — tier {NOTA_TXT[n]}" + (f" ({'; '.join(m[1:])})" if m[1:] else "")

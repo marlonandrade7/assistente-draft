@@ -19,7 +19,8 @@ O QUE ELE FAZ
   seu campeão tem ("Guarde o seu E pro gancho do Thresh"), e quando alguém deles fica forte, como lidar com
   ele. Dicas em regras.json -> "contra".
 - ARAM (normal e Caos): na seleção mostra a força do seu campeão no ARAM, o banco e se vale trocar ("Vale
-  trocar pelo Xerath do banco"), o que falta no time e dicas gerais. Na partida, dicas contra o time deles
+  trocar pelo Xerath do banco"), quando o campeão de um aliado rende mais na sua mão (força no ARAM + seu pool:
+  "Peça a troca da Jinx no chat"), o que falta no time e dicas gerais. Na partida, dicas contra o time deles
   inteiro (os 2 mais perigosos são falados), sem dragão/Barão, sentinela ou "volta pra base". No fim, um
   resumo curto (dano, mortes e participação comparados com o seu time); não entra no histórico do coach.
   Força dos campeões em regras.json -> "meta_aram". Pra testar: python assistente_draft.py --simular --aram
