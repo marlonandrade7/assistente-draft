@@ -7,6 +7,9 @@
    - `perfis`: dica e tags de campeões que mudaram de identidade.
    - `grupos`: incluir campeões novos ou reworks nos grupos certos.
    - `builds`: trocar nomes de itens que mudaram ou foram removidos.
+   - `contra`: dicas de como jogar contra cada campeão (`lane`, `forte`, `chave`, `com`) e o `_meu_kit` de cada ADC.
+     Só mexer quando a habilidade citada mudou de verdade (rework, efeito novo ou removido); campeão novo de bot ou
+     suporte ganha uma entrada. Textos curtos: são falados pela voz.
    - `meta`: nota de 1 a 5 de cada ADC no patch (5 = S, 4 = A, 3 = B, 2 = C, 1 = D). Fazer pelo consenso de 3+ tier lists
      do patch (Emerald+, Solo/Duo), dando mais peso a taxa de vitória do que a taxa de escolha ou de ban.
      Atualizar também `meta._patch`. Isso vale toda semana, mesmo que o patch só mude números.

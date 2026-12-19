@@ -811,6 +811,9 @@ class Analise:
                 elif adv["chave"] in m.get("ganha", ()):
                     linhas.append(f"Você ganha a lane {cm.art(adv['nome'], 'do')} {adv['nome']}: pressione, negue farm e chame o jungle.")
                     falas_b.append(f"você ganha a lane {cm.art(adv['nome'], 'do')} {adv['nome']}, pressione")
+                d = av.dica_contra(self.r.get("contra"), minha["nome"], adv["nome"], adv.get("grupos"), "lane")
+                if d:  # o suporte deles só aparece na partida (o draft não mostra a rota deles)
+                    linhas.append(f"Contra {cm.art(adv['nome'])} {adv['nome']}: {d}")
             p = self.perfis.get(minha["chave"])
             if p:
                 linhas.append("Dica: " + p["dica"])

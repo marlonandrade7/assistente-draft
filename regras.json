@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-17",
+ "versao": "2026-12-19",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1703,5 +1703,502 @@
     "motivo": "{com} corta seus pulos e seu all-in"
    }
   ]
+ },
+ "contra": {
+  "_sobre": "Como jogar contra cada campeão. 'lane': dica de rota (falada no começo da partida contra o ADC e o suporte deles). 'forte': o que fazer quando ele está carregando o jogo. 'chave': a habilidade dele que você precisa respeitar (sem artigo, ex.: \"Q dele (o gancho)\"); junto com o '_meu_kit' do seu ADC vira uma dica do tipo \"guarde o seu Q pra depois do E dela\". 'com': dica só quando você está com aquele ADC.",
+  "_meu_kit": {
+   "_sobre": "O que o SEU ADC tem pra responder: 'escudo' (bloqueia/esquiva a habilidade), 'corta' (para quem entra em você), 'fuga' (sai do combo). Sem artigo.",
+   "Vayne": {
+    "fuga": "Q (rolamento)",
+    "corta": "E (o empurrão)"
+   },
+   "Jinx": {
+    "corta": "E (as armadilhas)"
+   },
+   "Caitlyn": {
+    "fuga": "E (a rede)"
+   },
+   "Tristana": {
+    "fuga": "W (o pulo)",
+    "corta": "R (o empurrão)"
+   },
+   "Kai'Sa": {
+    "fuga": "E (a aceleração)"
+   },
+   "Xayah": {
+    "escudo": "R (fica intocável)"
+   },
+   "Smolder": {
+    "fuga": "E (o voo)"
+   },
+   "Zeri": {
+    "fuga": "E (o salto)"
+   },
+   "Samira": {
+    "escudo": "W (bloqueia projéteis)"
+   },
+   "Sivir": {
+    "escudo": "E (o escudo de feitiço)"
+   },
+   "Ashe": {
+    "corta": "R (a flecha que atordoa)"
+   },
+   "Draven": {
+    "corta": "E (o machado que afasta)"
+   },
+   "Varus": {
+    "corta": "R (a corrente)"
+   },
+   "Lucian": {
+    "fuga": "E (o avanço)"
+   },
+   "Ziggs": {
+    "fuga": "W (a carga que te joga longe)"
+   },
+   "Ezreal": {
+    "fuga": "E (o teleporte)"
+   },
+   "Nilah": {
+    "fuga": "E (o avanço)"
+   },
+   "Jhin": {
+    "corta": "W (a raiz)"
+   }
+  },
+  "Aphelios": {
+   "lane": "Fraco no começo e sem fuga: force troca cedo. Respeite quando ele estiver com a arma verde (alcance longo) ou a roxa (que prende).",
+   "forte": "Ele não tem fuga: mergulhe nele. Não fique agrupado contra o R com o lança-chamas, e não brigue de perto com o chakram (a arma branca)."
+  },
+  "Ashe": {
+   "chave": "R dela (a flecha)",
+   "lane": "Sem fuga e lenta pra trocar: entre com o seu suporte. Ande de lado contra o W (leque de flechas), ele pega quem fica parado atrás dos minions.",
+   "forte": "Cuidado com a flecha do R vindo de longe; quem ela acertar, o time deles entra. Pule nela, que ela não tem fuga."
+  },
+  "Caitlyn": {
+   "lane": "Ela tem mais alcance: não fique parado na distância dela, que ela tira headshot. Não pise nas armadilhas e entre quando ela gastar o E (a rede).",
+   "forte": "Ela mata de longe: lute pelo flanco e force ela a ficar perto. Fique atrás de um aliado pra bloquear o R."
+  },
+  "Draven": {
+   "lane": "A lane mais forte do jogo no começo: não troque quando ele estiver girando os machados. Fique em cima de onde os machados caem pra atrapalhar e chame o jungle.",
+   "forte": "Foque ele primeiro com CC: matar o Draven dá o ouro acumulado da passiva.",
+   "com": {
+    "Caitlyn": "Ponha armadilha onde os machados dele caem e jogue no alcance máximo."
+   }
+  },
+  "Ezreal": {
+   "lane": "Ele joga de poke com o Q: fique atrás dos minions, que o Q para no primeiro. Force a troca quando ele gastar o E (teleporte).",
+   "forte": "Sem o E ele é presa fácil: entre quando o E estiver em recarga."
+  },
+  "Jhin": {
+   "lane": "Conte os tiros: depois do 4º (o crítico forte) ele recarrega e fica sem atacar, é a hora de trocar. Quem ele acerta fica marcado e o W prende.",
+   "forte": "Cada tiro dói: no R, ande pros lados, nunca em linha reta pra trás."
+  },
+  "Jinx": {
+   "lane": "Lane fraca e sem fuga: pressione cedo. Desvie do raio (W) e não pise nas armadilhas (E).",
+   "forte": "Depois do primeiro abate na luta ela vira máquina: foque e mergulhe nela antes. O R cruza o mapa pra finalizar quem está com pouca vida."
+  },
+  "Kai'Sa": {
+   "chave": "R dela (o salto)",
+   "lane": "Não fique isolado longe dos seus minions: aí o Q dela acerta tudo em você. Se o W (o raio de longe) te acertar, ela pode entrar de R.",
+   "forte": "Ela salta em quem está marcado: fique perto do time e guarde o seu defensivo pra entrada dela."
+  },
+  "Kalista": {
+   "lane": "Lane agressiva: não aceite troca longa, as lanças acumulam e o E explode. Depois do 6 o R joga o suporte dela em você.",
+   "forte": "Ela pula a cada ataque: slow e CC pegam ela. Cuidado com o suporte arremessado pelo R."
+  },
+  "Kog'Maw": {
+   "lane": "Lane fraca e sem fuga: force troca cedo, principalmente no nível 2 e 3. Quando ele morrer, saia de perto: a passiva explode.",
+   "forte": "Com o W ligado ele derrete tanque e você: mergulhe nele, ele não tem fuga nenhuma."
+  },
+  "Lucian": {
+   "lane": "Forte em troca curta: fique longe quando o E dele estiver pronto e não aceite troca no nível 2. Ele cai no meio do jogo, então sobreviva à lane.",
+   "forte": "Dano em rajada de perto: kite pra trás e não fique no alcance do avanço mais passiva."
+  },
+  "Miss Fortune": {
+   "chave": "R dela (a chuva de tiros)",
+   "lane": "Cuidado atrás de minion com pouca vida: o Q ricocheteia em você e dá crítico se o primeiro morrer. No all-in, saia da área do E (a chuva que deixa lento).",
+   "forte": "O R dela é canalizado: interrompa com CC ou saia do cone pros lados. Nunca fique agrupado na frente dela."
+  },
+  "Nilah": {
+   "lane": "Ela quer all-in curto: cutuque de longe, principalmente antes do 6. O W dela esquiva ataque básico: espere acabar pra trocar.",
+   "forte": "De perto ela é muito forte: kite e use slow, e não gaste ataque durante o W."
+  },
+  "Samira": {
+   "chave": "R dela (o giro)",
+   "lane": "O W dela bloqueia projéteis: não jogue habilidade nele. Ela entra em quem o suporte prender: fique longe do engage.",
+   "forte": "O R gira e mata todo mundo: guarde CC pra parar o R, ou fique longe até ela gastar o W."
+  },
+  "Senna": {
+   "lane": "Alcance gigante, mas frágil: engage pune. A raiz (W) se espalha pra quem está perto: não fique colado no seu suporte.",
+   "forte": "Ela cura o time e acerta de longe: flanqueie e pule nela."
+  },
+  "Sivir": {
+   "lane": "Ela bloqueia a sua melhor habilidade com o E (escudo): jogue o feitiço depois que ele sair. Ela é fraca em duelo direto no começo.",
+   "forte": "Quando ela der o R, o time inteiro dela fica rápido e entra: recue junto."
+  },
+  "Smolder": {
+   "lane": "Fraco no começo, ele quer só farmar e acumular: pressione e negue farm.",
+   "forte": "Com muitos acúmulos o Q explode tudo: mergulhe nele, o E é só um voo lento."
+  },
+  "Tristana": {
+   "chave": "W dela (o pulo)",
+   "lane": "Ela pula de W quando a bomba (E) está carregada: não fique perto da wave quando a bomba explodir.",
+   "forte": "O pulo reseta com abates: guarde o CC pra depois que ela pular. O R joga você longe."
+  },
+  "Twitch": {
+   "lane": "Fraco no começo; quando ele sumir no Q (invisível), recue ou ponha sentinela. O veneno acumula: não faça troca longa.",
+   "forte": "Ele aparece invisível pelo flanco: fique perto do time e com visão. No R o tiro atravessa todo mundo em linha."
+  },
+  "Varus": {
+   "chave": "R dele (a corrente)",
+   "lane": "Poke de longe com o Q carregado: ande de lado e não fique na linha dele.",
+   "forte": "O R prende você e quem estiver perto: não agrupe com aliados na frente dele."
+  },
+  "Vayne": {
+   "lane": "Lane fraca: pressione cedo. Não fique encostado na parede, o E dela te prende ali.",
+   "forte": "Ela mata qualquer um no 3º acerto: CC é a resposta. No R ela fica invisível depois do rolamento."
+  },
+  "Xayah": {
+   "lane": "O E puxa as penas de volta e prende: nunca fique na linha entre ela e as penas no chão.",
+   "forte": "No R ela fica intocável: espere o R sair antes de usar as suas melhores habilidades."
+  },
+  "Yunara": {
+   "lane": "Ela quer lutar de ataque básico: pressione antes dos itens e evite troca longa.",
+   "forte": "Com itens ela atira rápido demais: prenda ela com CC e não troque de frente."
+  },
+  "Zeri": {
+   "lane": "Ela cutuca com o Q e foge pela parede com o E: force a troca quando o E estiver em recarga.",
+   "forte": "No R ela fica muito rápida: não persiga, espere ela vir e use CC."
+  },
+  "Ziggs": {
+   "lane": "Ele cutuca de longe e derruba torre: desvie das bombas e force all-in, ele é frágil e só tem o W pra fugir.",
+   "forte": "Não lute em cima das minas (E); force luta curta e pule nele."
+  },
+  "Thresh": {
+   "chave": "Q dele (o gancho)",
+   "lane": "Fique atrás dos seus minions contra o gancho (Q) e desvie do E, que puxa ou empurra. Errou o gancho: hora de trocar."
+  },
+  "Leona": {
+   "chave": "E dela (a lâmina que puxa)",
+   "lane": "Ela entra com o E e atordoa com o Q: não fique na frente dos minions. Depois que o E sair, você tem alguns segundos pra trocar. Depois do 6 cuidado com o R em área."
+  },
+  "Nautilus": {
+   "chave": "Q dele (o gancho)",
+   "lane": "Fique atrás dos minions contra o gancho. O primeiro ataque dele em você prende: não fique no alcance corpo a corpo. Depois do 6, o R persegue e não dá pra desviar."
+  },
+  "Blitzcrank": {
+   "chave": "Q dele (o gancho)",
+   "lane": "Fique sempre atrás de minion: o gancho é o jogo dele. Errou o gancho, troque à vontade."
+  },
+  "Pyke": {
+   "chave": "Q dele (o arpão)",
+   "lane": "Ele puxa com o Q e atordoa passando por você com o E: fique atrás de minions e não fique na lane com pouca vida, o R executa.",
+   "forte": "O R executa quem está com pouca vida e reseta: saia da luta quando estiver baixo."
+  },
+  "Rell": {
+   "chave": "W dela (o salto do cavalo)",
+   "lane": "Ela entra de W em quem está perto: mantenha distância. Fora do engage ela é lenta."
+  },
+  "Alistar": {
+   "chave": "W dele (a cabeçada)",
+   "lane": "Combo cabeçada mais lançamento: não fique colado na parede nem perto dele. Cuidado com flash e Q.",
+   "forte": "No R ele quase não toma dano: ignore e bata no ADC."
+  },
+  "Rakan": {
+   "chave": "W dele (o salto que levanta)",
+   "lane": "Ele chega rápido com o E e o W: fique espaçado do seu suporte. Quando o W sair, troque."
+  },
+  "Braum": {
+   "lane": "Não deixe ele e o ADC baterem juntos em você: no 4º acerto, você é atordoado. O escudo (E) bloqueia projéteis: não jogue habilidade nele."
+  },
+  "Lulu": {
+   "lane": "Ela cutuca com o Q e transforma você em bichinho (W): troque quando o W estiver em recarga. O escudo e o R salvam o ADC: segure o burst."
+  },
+  "Nami": {
+   "lane": "A bolha (Q) atordoa: ande de lado. Quando ela potencializar o ADC (E), não troque."
+  },
+  "Janna": {
+   "lane": "Ela afasta com o tornado (Q) e o R: cutuque, não force all-in contra ela."
+  },
+  "Milio": {
+   "lane": "Ele cura e dá alcance ao ADC: force troca quando a cura (W) estiver em recarga. O R tira CC do time: use o seu CC depois do R dele."
+  },
+  "Yuumi": {
+   "lane": "Grudada, ela não sofre dano: cutuque o ADC. Force all-in no nível 2 e 3, antes dela escalar."
+  },
+  "Soraka": {
+   "lane": "Ela cura muito: all-in vale mais que troca curta, e anti-cura cedo ajuda. O silêncio (E) bloqueia as suas habilidades."
+  },
+  "Sona": {
+   "lane": "Muito frágil: all-in nela. O R atordoa em linha: não fique alinhado com o seu suporte."
+  },
+  "Karma": {
+   "lane": "O Q empoderado cutuca forte: fique atrás dos minions. O escudo acelera: não persiga."
+  },
+  "Seraphine": {
+   "chave": "R dela (a onda que encanta)",
+   "lane": "Ela cutuca de longe. O R aumenta passando por campeões: não fique em linha com seus aliados."
+  },
+  "Renata Glasc": {
+   "chave": "R dela (a onda que faz você atacar aliados)",
+   "lane": "O W salva o ADC deles por alguns segundos: mate de novo rápido, ou espere. Contra o R, fique espaçado do seu time."
+  },
+  "Morgana": {
+   "chave": "Q dela (a raiz)",
+   "lane": "A raiz (Q) dura muito: fique atrás dos minions. O escudo preto (E) impede CC: use o seu depois que ele sair."
+  },
+  "Lux": {
+   "chave": "Q dela (a raiz)",
+   "lane": "A raiz passa por só um minion: fique atrás de dois. Ela é frágil: entre quando o Q sair."
+  },
+  "Zyra": {
+   "chave": "E dela (as raízes)",
+   "lane": "As plantas dão muito dano: não lute em cima das sementes. As raízes (E) vêm em linha: ande de lado."
+  },
+  "Xerath": {
+   "chave": "E dele (o atordoamento)",
+   "lane": "Poke de muito longe: desvie dos círculos do W e do E em linha. Frágil e sem fuga: all-in nele."
+  },
+  "Brand": {
+   "lane": "Quando ele te queimar, o Q atordoa: saia de perto do seu suporte pra não espalhar. Força all-in, ele é frágil."
+  },
+  "Vel'Koz": {
+   "lane": "O Q se divide em ângulo: ande de lado. Ele não tem fuga: entre nele."
+  },
+  "Bard": {
+   "lane": "Ele sai muito da lane: quando sumir, avise o mid e pressione o ADC sozinho. O Q atordoa se você estiver na frente de parede ou minion."
+  },
+  "Taric": {
+   "lane": "O atordoamento (E) sai dele e do ADC ligado: não fique em linha. O R deixa os dois invulneráveis depois de um tempo: recue."
+  },
+  "Zilean": {
+   "lane": "As bombas (Q) atordoam se duas te pegarem: saia da área. O R revive o ADC: guarde dano pra depois."
+  },
+  "Poppy": {
+   "chave": "E dela (o empurrão na parede)",
+   "lane": "Fique longe das paredes: o E prende você nelas. Perto dela, o W bloqueia os seus avanços."
+  },
+  "Tahm Kench": {
+   "lane": "Não deixe ele bater 3 vezes em você: aí ele te engole. Ele também engole o ADC deles pra salvar."
+  },
+  "Neeko": {
+   "chave": "R dela (o pulo que atordoa)",
+   "lane": "Ela pode estar disfarçada de outro campeão. A raiz (E) fica mais forte passando por alguém: fique fora da linha. Contra o R, fique espaçado."
+  },
+  "Mel": {
+   "lane": "O W dela devolve projéteis: não jogue skillshot nela com o W pronto."
+  },
+  "Maokai": {
+   "chave": "W dele (o avanço que prende)",
+   "lane": "As mudas (E) explodem quando você chega perto: não pise nelas."
+  },
+  "Swain": {
+   "lane": "O E volta e prende: desvie na volta. No R ele drena vida: saia de perto."
+  },
+  "Zed": {
+   "chave": "R dele (a marca)",
+   "forte": "Ele aparece em você com o R: fique perto do time. Zhonya, Anjo ou Barreira seguram, e depois do R ele volta pra sombra: use CC rápido."
+  },
+  "Talon": {
+   "chave": "E dele (o salto na parede)",
+   "forte": "Ele vem pelas paredes e some no R: fique perto do suporte e com sentinela no flanco."
+  },
+  "Kha'Zix": {
+   "chave": "E dele (o salto)",
+   "forte": "Ele dá muito mais dano em quem está sozinho: nunca ande isolado, fique perto do time."
+  },
+  "Rengar": {
+   "chave": "salto dele (do arbusto)",
+   "forte": "Ele pula dos arbustos: tenha visão nos matos perto de você. Quando ele der o R, fique colado no time."
+  },
+  "Qiyana": {
+   "chave": "R dela (o empurrão)",
+   "forte": "Não lute encostado em parede ou rio: o R atordoa todo mundo junto do terreno."
+  },
+  "Naafiri": {
+   "chave": "R dela",
+   "forte": "Ela e os cães pulam em você: fique perto do time e use CC nela antes que ela entre."
+  },
+  "Katarina": {
+   "forte": "Ela reseta com abates: guarde CC pra parar o R e não fique onde as adagas caíram."
+  },
+  "Akali": {
+   "chave": "E dela (a shuriken que avança)",
+   "forte": "Na fumaça (W) ela fica invisível: saia da fumaça ou use Sentinela de Controle."
+  },
+  "Evelynn": {
+   "forte": "Ela fica invisível e aparece de perto: Sentinela de Controle ou Lente, e recue quando ela sumir do mapa."
+  },
+  "Kayn": {
+   "forte": "Vermelho (Rhaast) cura muito: anti-cura. Azul atravessa paredes: fique perto do time."
+  },
+  "Nocturne": {
+   "chave": "R dele (o voo no escuro)",
+   "forte": "Quando o mapa escurecer, cole no time: ele pula em quem está sozinho. O W bloqueia uma habilidade."
+  },
+  "Fizz": {
+   "chave": "E dele (o pulo no tridente)",
+   "forte": "O E esquiva tudo: espere ele usar antes do seu CC. Quando o peixe do R grudar, saia do círculo."
+  },
+  "LeBlanc": {
+   "chave": "W dela (o salto)",
+   "forte": "Burst rápido e uma corrente (E) que prende: fique perto do time e, se a corrente pegar, saia do alcance logo."
+  },
+  "Diana": {
+   "chave": "R dela (puxa todos)",
+   "forte": "O R puxa e explode mais com mais gente: não fique agrupado na frente dela."
+  },
+  "Ekko": {
+   "forte": "Ele volta no tempo com o R e cura: guarde dano pra depois. O círculo do W atordoa: saia dele."
+  },
+  "Vi": {
+   "chave": "R dela (o soco que não erra)",
+   "forte": "O R dela não dá pra desviar: tenha defensivo ou Barreira e fique perto do suporte."
+  },
+  "Camille": {
+   "chave": "E dela (o gancho na parede)",
+   "forte": "Ela entra pela parede e te prende no R: fique longe das paredes e perto do time."
+  },
+  "Irelia": {
+   "chave": "Q dela (o avanço)",
+   "forte": "Ela pula de minion em minion até você: fique longe da wave dela e use CC quando ela entrar."
+  },
+  "Yone": {
+   "chave": "R dele (o avanço em linha)",
+   "forte": "O R e o E entram em linha: fique espaçado e nunca alinhado com aliados."
+  },
+  "Yasuo": {
+   "forte": "O Muro de Vento (W) bloqueia ataques e habilidades: reposicione ou espere acabar. O R precisa de alguém no ar: cuidado com quem te levanta.",
+   "com": {
+    "Jhin": "O muro bloqueia o 4º tiro e o R: espere ele gastar o W.",
+    "Ezreal": "O muro bloqueia o Q e o R: jogue depois que ele gastar o W."
+   }
+  },
+  "Hecarim": {
+   "chave": "E dele (a carga)",
+   "forte": "Ele chega rápido demais: use slow e CC e fique atrás do time."
+  },
+  "Briar": {
+   "chave": "W dela (o frenesi)",
+   "forte": "No frenesi ela não controla pra onde vai: kite pra trás e use CC."
+  },
+  "Kassadin": {
+   "forte": "Depois do 16 ele teleporta toda hora: fique atrás e perto do time."
+  },
+  "Sylas": {
+   "forte": "Ele rouba o R de alguém e se cura muito com pouca vida: anti-cura e mate de uma vez."
+  },
+  "Fiora": {
+   "forte": "Nunca duele com ela: kite e use CC. O W dela devolve o CC, espere passar."
+  },
+  "Wukong": {
+   "chave": "R dele (o giro que levanta)",
+   "forte": "O R levanta em área: fique espaçado. Ele deixa um clone e some: cuidado com o falso."
+  },
+  "Xin Zhao": {
+   "chave": "E dele (o avanço)",
+   "forte": "Depois do R ele não toma dano de quem está longe: espere acabar ou recue."
+  },
+  "Rek'Sai": {
+   "forte": "Ela sai da terra e levanta: tenha visão. O R vai em quem ela já machucou."
+  },
+  "Shaco": {
+   "forte": "As caixas dão medo e ele some no Q: Sentinela de Controle nos matos e cuidado com o clone do R, que explode."
+  },
+  "Master Yi": {
+   "chave": "Q dele (fica intocável)",
+   "forte": "Use atordoamento e Exaustão: o R dele tira slow mas não CC. Não gaste habilidade enquanto ele estiver no Q."
+  },
+  "Jax": {
+   "forte": "O E bloqueia ataque básico e atordoa no fim: recue durante o E e volte depois."
+  },
+  "Tryndamere": {
+   "forte": "No R ele não morre por alguns segundos: kite até acabar. Exaustão e slow ajudam."
+  },
+  "Darius": {
+   "forte": "Não deixe ele acumular 5 sangramentos: o R executa e reseta. Kite pra longe e fuja da borda do Q."
+  },
+  "Malphite": {
+   "chave": "R dele (a investida)",
+   "forte": "O R entra em área: fique espaçado, principalmente quando ele tiver flash."
+  },
+  "Amumu": {
+   "chave": "Q dele (a bandagem)",
+   "forte": "O R prende todo mundo em área: fique espaçado e desvie da bandagem atrás dos minions."
+  },
+  "Syndra": {
+   "forte": "O R explode de perto: fique fora do alcance dela. O E joga as esferas e atordoa."
+  },
+  "Veigar": {
+   "forte": "Não encoste na borda da jaula (E): atordoa. O R mata quem está com pouca vida."
+  },
+  "Annie": {
+   "forte": "Com 4 acúmulos o próximo feitiço atordoa: fique longe. O R joga o urso no meio do seu time."
+  },
+  "Viktor": {
+   "forte": "Saia do campo de lentidão (W), que atordoa, e da área do R."
+  },
+  "Orianna": {
+   "forte": "Fique longe da bola: o R puxa todo mundo perto dela."
+  },
+  "Ahri": {
+   "chave": "E dela (o charme)",
+   "forte": "Desvie do charme atrás de minion ou aliado. No R ela pula 3 vezes."
+  },
+  "Graves": {
+   "forte": "Ele perde dano com a distância: jogue no alcance máximo. O E é a fuga dele."
+  },
+  "Lee Sin": {
+   "chave": "Q dele (a onda sônica)",
+   "forte": "Ele chuta você pro time dele com o R: fique longe de onde ele pode pular com sentinela."
+  },
+  "Jarvan IV": {
+   "chave": "E com Q dele (a bandeira e o avanço)",
+   "forte": "O R prende você num círculo: guarde flash ou algo que atravesse parede."
+  },
+  "Sett": {
+   "forte": "O W dá muito dano no centro: ande pros lados. O R pega um e joga no seu time."
+  },
+  "Riven": {
+   "forte": "Muito avanço e burst: use CC no meio do combo e não fique de frente sozinho."
+  },
+  "Kayle": {
+   "forte": "Fraca no começo, forte no fim. No R ela fica invulnerável: espere acabar."
+  },
+  "Vladimir": {
+   "forte": "Na poça (W) ele fica intocável: espere ele sair. Anti-cura ajuda muito."
+  },
+  "Mordekaiser": {
+   "forte": "O R leva você pra um 1x1: Mercurial ou Purificador tiram você de lá. Não entre sozinho."
+  },
+  "Warwick": {
+   "forte": "Ele fareja quem está com pouca vida e o R prende: Mercurial resolve. Não fique baixo de vida."
+  },
+  "Aatrox": {
+   "forte": "Ele cura muito: anti-cura. Fuja da ponta da espada do Q, onde ele dá mais dano."
+  },
+  "Nidalee": {
+   "forte": "A lança de longe dói muito: fique atrás de minions. Quem ela marca, ela pula em cima."
+  },
+  "Elise": {
+   "chave": "E dela (o casulo)",
+   "forte": "O casulo atordoa: fique atrás de minions."
+  },
+  "Garen": {
+   "forte": "O Q silencia e o E gira: kite. O R executa por vida perdida."
+  },
+  "Gragas": {
+   "chave": "E dele (a barrigada)",
+   "forte": "O barril do R joga você no time deles: fique espaçado."
+  },
+  "Kindred": {
+   "forte": "No R ninguém morre dentro da área: saia e volte quando acabar."
+  },
+  "Cassiopeia": {
+   "forte": "O R atordoa quem está de frente pra ela: vire de costas na hora."
+  },
+  "Kennen": {
+   "forte": "O R atordoa quem fica dentro: saia do raio na hora."
+  }
  }
 }

@@ -157,6 +157,35 @@ def _n(s):
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
+def dica_contra(contra, meu, nome, grupos, modo):
+    """Como jogar contra 'nome' com o SEU campeão 'meu' (regras.json, "contra").
+    modo "lane" (começo da partida) ou "forte" (quando ele está carregando; sem 'forte', usa a de lane).
+    Junta: a dica do campeão + a dica só pro seu ADC ('com') + o que o seu kit responde à habilidade
+    'chave' dele (escudo bloqueia, 'corta' para quem entra, fuga depois do combo). None se não tiver nada."""
+    contra = contra or {}
+    c = next((v for k, v in contra.items() if not k.startswith("_") and _n(k) == _n(nome)), None)
+    if not c:
+        return None
+    base = c.get(modo) or (c.get("lane") if modo == "forte" else None)
+    if not base:
+        return None
+    partes = [base]
+    especial = next((v for k, v in (c.get("com") or {}).items() if _n(k) == _n(meu)), None)
+    if especial:
+        partes.append(especial)
+    kit = next((v for k, v in (contra.get("_meu_kit") or {}).items() if _n(k) == _n(meu)), None) or {}
+    chave = c.get("chave")
+    if chave and not especial:
+        entra = bool({"engage", "mergulho"} & set(grupos or ()))
+        if kit.get("escudo"):
+            partes.append(f"Guarde o seu {kit['escudo']} pro {chave}.")
+        elif kit.get("corta") and entra:
+            partes.append(f"Use o seu {kit['corta']} quando {art(nome)} {nome} entrar.")
+        elif kit.get("fuga"):
+            partes.append(f"Guarde o seu {kit['fuga']} pra depois do {chave}.")
+    return " ".join(partes)
+
+
 class AoVivo:
     def __init__(self, regras, analise):
         self.analise = analise
@@ -170,6 +199,7 @@ class AoVivo:
         self.obj = {**OBJETIVOS_PADRAO, **regras.get("objetivos", {})}
         self.apelidos_itens = {int(k): v for k, v in (regras.get("apelidos_itens") or {}).items() if str(k).isdigit()}
         self.nucleos = {_n(k): v for k, v in (regras.get("nucleo") or {}).items() if not k.startswith("_")}
+        self.contra = regras.get("contra") or {}
         self.cfg = {}
         self.nova_partida()
 
@@ -215,6 +245,7 @@ class AoVivo:
         self.urgencia = {}         # quão urgente é cada item de situação (>= URGENTE fura o núcleo)
         self.armadura_deles = 0    # itens de armadura fechados pelo time deles (muda o núcleo pra 'muitos tanques')
         self.ultimo_aviso_compra = 0
+        self.ameaca_forte = None   # ficha de quem está carregando o time deles (pra dica de como jogar contra)
 
     def _registrar(self, t, texto):
         """Guarda o que o jogo mandou e o que a assistente falou em logs/partida_*.txt,
@@ -339,11 +370,40 @@ class AoVivo:
                     primeira = quem + ", " + resto.split(":")[-1].strip()
                 falas.append(primeira)
 
+        # --- como jogar contra o ADC e o suporte deles (com o seu campeão): na janela até os 15 min,
+        # falado uma vez no começo
+        t = (dados.get("gameData") or {}).get("gameTime", 0) or 0
+        contra_l, contra_f = [], []
+        for j in (adc, sup):
+            if not j:
+                continue
+            ci = self._champ(j)
+            d = dica_contra(self.contra, info_eu["nome"], ci["nome"], ci.get("grupos"), "lane")
+            if d:
+                contra_l.append(f"{ci['nome']}: {d}")
+                contra_f.append(f"Contra {art(ci['nome'])} {ci['nome']}: {d}")
+        if contra_l and t < 900:
+            secoes.append(("Como jogar contra", contra_l))
+        if contra_f and "contra_lane" not in self.alertas:
+            self.alertas.add("contra_lane")
+            falas += contra_f
+
         # --- build ao vivo: lê o que CADA inimigo comprou, quem está carregando o time deles,
         # e reordena o que você precisa. Não fica preso ao núcleo: ameaça grande passa na frente.
         r = self.ler_build_deles(dados, eu, info_eu, inimigos, itens_client)
         if r["linhas"]:
             secoes.append(("Build ao vivo", r["linhas"]))
+        # --- quem está forte do lado deles e como jogar contra ele com o que você tem
+        f = self.ameaca_forte
+        if f:
+            d = dica_contra(self.contra, info_eu["nome"], f["nome"], f["ci"].get("grupos"), "forte")
+            if d:
+                secoes.append((f"{f['nome']} tá forte ({f['k']}/{f['d']})", [d]))
+                marca = ("forte", f["ci"]["chave"])
+                if marca not in self.alertas and not r["falas"] and t >= 150:
+                    self.alertas.add(marca)
+                    r["falas"].append(f"{art(f['nome'], 'O')} {f['nome']} tá forte. {d}")
+                    self._registrar(t, f"falou (contra): {r['falas'][-1]}")
         return {"secoes": secoes, "falas": falas, "falas_build": r["falas"]}
 
     def ler_build_deles(self, dados, eu, info_eu, inimigos, itens_client):
@@ -435,6 +495,15 @@ class AoVivo:
         # 3) quem está carregando o time deles e que tipo de dano ele dá
         ameaca = max(fichas, key=lambda f: f["perigo"])
         kd = ameaca["k"] - ameaca["d"]
+        # pra dica "como jogar contra": só quando ele se destaca de verdade (placar, ou bem à frente em itens)
+        segundo = max([f["perigo"] for f in fichas if f is not ameaca] or [0])
+        placar = max(fichas, key=lambda f: (f["k"] - f["d"], f["perigo"]))
+        if placar["k"] - placar["d"] >= 3:
+            self.ameaca_forte = placar
+        elif ameaca["lend"] >= 2 and ameaca["perigo"] - segundo >= 2.5:
+            self.ameaca_forte = ameaca
+        else:
+            self.ameaca_forte = None
         if kd >= 3 or (ameaca["lend"] >= 2 and ameaca["perigo"] >= 7):
             urg = 1.5 + kd * 0.5
             if ameaca["dano"] == "AP" and not _tenho(meus_nomes, "resist_magica"):

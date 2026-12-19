@@ -7,3 +7,4 @@
 - 2026-12-12: "sinergias" (duplas famosas do seu time e campeões deles que atrapalham cada ADC) entram na sugestão de pick.
 - 2026-12-13: textos de build: Dominik e Lembrete Mortal não andam juntos (família do Sussurro); com anti-cura no time, foco em dano.
 - 2026-12-17: semana sem patch novo (26.24 segue; é o último do ano). Meta por 6 tier lists 26.24 (u.gg, metabot, lolvalue, lexu, legendstracker, lolnow; peso maior para taxa de vitória): sobem Twitch (4→5) e Nilah (3→4); caem Xayah e Draven (5→4), Ashe e Kalista (3→2), Lucian (2→1). Núcleo mantido: as páginas de build do OP.GG não puderam ser abertas nesta execução.
+- 2026-12-19: "contra": como jogar contra cada campeão (25 ADCs, ~35 suportes e ~55 ameaças de outras rotas), com o que o seu ADC tem pra responder ("_meu_kit": escudo, fuga, CC). Falado no começo da partida contra o ADC e o suporte deles, e quando alguém do time deles fica forte.
