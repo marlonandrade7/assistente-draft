@@ -186,6 +186,16 @@ def dica_contra(contra, meu, nome, grupos, modo):
     return " ".join(partes)
 
 
+def e_aram(dados):
+    """Partida no Abismo Uivante (ARAM normal ou Caos/Mayhem), pela API ao vivo."""
+    gd = (dados or {}).get("gameData") or {}
+    return "ARAM" in str(gd.get("gameMode", "")).upper() or gd.get("mapNumber") == 12
+
+
+# quem ameaça mais primeiro (pra ordem das dicas no ARAM, onde o time deles inteiro está na sua frente)
+ORDEM_AMEACA = ("mergulho", "engage", "poke")
+
+
 class AoVivo:
     def __init__(self, regras, analise):
         self.analise = analise
@@ -200,6 +210,8 @@ class AoVivo:
         self.apelidos_itens = {int(k): v for k, v in (regras.get("apelidos_itens") or {}).items() if str(k).isdigit()}
         self.nucleos = {_n(k): v for k, v in (regras.get("nucleo") or {}).items() if not k.startswith("_")}
         self.contra = regras.get("contra") or {}
+        self.dicas_aram = (regras.get("aram") or {}).get("dicas") or []
+        self.aram = False
         self.cfg = {}
         self.nova_partida()
 
@@ -327,10 +339,13 @@ class AoVivo:
         inimigos = [j for j in jogadores if j.get("team") != eu.get("team")]
         info_eu = self._champ(eu)
         secoes, falas = [], []
+        self.aram = e_aram(dados)
 
         # --- runas e feitiços da bot deles
         minha_pos = eu.get("position") or ""
-        if minha_pos in ("TOP", "MIDDLE", "JUNGLE"):
+        if self.aram:
+            adc = sup = None   # ARAM: sem rota; as dicas vão pro time deles inteiro (mais abaixo)
+        elif minha_pos in ("TOP", "MIDDLE", "JUNGLE"):
             # caiu em outra rota: lê o seu oponente direto (o texto de 'adc' serve pra qualquer duelo)
             adc = next((j for j in inimigos if j.get("position") == minha_pos), None)
             sup = None
@@ -382,8 +397,22 @@ class AoVivo:
             if d:
                 contra_l.append(f"{ci['nome']}: {d}")
                 contra_f.append(f"Contra {art(ci['nome'])} {ci['nome']}: {d}")
-        if contra_l and t < 900:
-            secoes.append(("Como jogar contra", contra_l))
+        if self.aram:
+            # o time deles inteiro: quem entra em você primeiro, depois o poke
+            def peso(j):
+                g = self._champ(j).get("grupos") or set()
+                return next((n for n, x in enumerate(ORDEM_AMEACA) if x in g), len(ORDEM_AMEACA))
+            for j in sorted(inimigos, key=peso):
+                ci = self._champ(j)
+                d = dica_contra(self.contra, info_eu["nome"], ci["nome"], ci.get("grupos"), "forte")
+                if d:
+                    contra_l.append(f"{ci['nome']}: {d}")
+                    if len(contra_f) < 2 and peso(j) < len(ORDEM_AMEACA):   # fala só as 2 maiores ameaças
+                        contra_f.append(f"Cuidado com {art(ci['nome'])} {ci['nome']}: {d}")
+            if t < 300 and self.dicas_aram:
+                secoes.append(("Dicas de ARAM", self.dicas_aram))
+        if contra_l and (t < 900 or self.aram):
+            secoes.append(("Como jogar contra" + (" (time deles)" if self.aram else ""), contra_l))
         if contra_f and "contra_lane" not in self.alertas:
             self.alertas.add("contra_lane")
             falas += contra_f
@@ -608,7 +637,7 @@ class AoVivo:
             next((f for f in fichas if f["ci"]["chave"] in self.analise.match), None)
         meus_lend = sum(1 for c, p, _ in meus if p >= 2200 and "Boots" not in c)
         mo = self.momento(dados, eu)
-        if adc and t >= 300 and not falas and mo["vivos_nos"] >= mo["vivos_eles"]:
+        if adc and t >= 300 and not falas and mo["vivos_nos"] >= mo["vivos_eles"] and not self.aram:
             nome_a = f"{art(adc['nome'])} {adc['nome']}"
             dif_i = meus_lend - adc["lend"]
             if dif_i > 0 and ("pico", dif_i) not in self.alertas:   # só quando a vantagem AUMENTA
@@ -621,7 +650,7 @@ class AoVivo:
                              "respeita a troca até fechar o seu.")
         # visão: dica da Lente Azul uma vez, depois do 1º item, se ainda estiver com o totem amarelo
         meus_ids_v = [i.get("itemID") for i in eu.get("items", [])]
-        if meus_lend >= 1 and 3340 in meus_ids_v and "lente" not in self.alertas and not falas \
+        if meus_lend >= 1 and 3340 in meus_ids_v and "lente" not in self.alertas and not falas and not self.aram \
                 and (getattr(self, "cfg", None) or {}).get("dica_lente", True):
             self.alertas.add("lente")
             falas.append("Dica de visão: na próxima base, troque o totem pela Lente Azul. "
@@ -735,6 +764,7 @@ class AoVivo:
         ativo = dados.get("activePlayer") or {}
         ouro = int(ativo.get("currentGold", 0) or 0)
         t = (dados.get("gameData") or {}).get("gameTime", 0) or 0
+        aram = e_aram(dados)   # ARAM: sem voltar pra base e sem sentinela; luta de time desde o começo
         tipo = "AP" if self._champ(eu).get("dano") == "AP" else "AD"
         meus_ids = [it.get("itemID") for it in eu.get("items", [])]
         meus_nomes = [_n((itens_client.get(i) or {}).get("nome", "")) for i in meus_ids]
@@ -887,7 +917,8 @@ class AoVivo:
         da_pra = linha is not None and ("já dá pra comprar!" in linha or "já dá pra fechar!" in linha)
         if nucleo and not liberados and linha is None:
             linha = f"Fase da build: núcleo — feche seus itens de dano ({est['lendarios']} de 2)."
-        if eu.get("isDead") and not self.morto_ouro and falas and 2055 not in meus_ids and ouro >= 975 and t >= 180:
+        if eu.get("isDead") and not self.morto_ouro and falas and 2055 not in meus_ids and ouro >= 975 and t >= 180 \
+                and not aram:
             p_, txt_ = falas[-1]   # já ia falar do componente: aproveita e lembra da visão
             falas[-1] = (p_, txt_ + ". Leva uma sentinela de controle também")
         if eu.get("isDead"):
@@ -908,7 +939,7 @@ class AoVivo:
                     pergunta = "Do que você precisa? " + (f"Responder a eles: {motivo}." if motivo else "Item de situação.")
                 else:
                     pergunta = "Do que você precisa? Dano: feche seu núcleo."
-                if 2055 not in meus_ids and ouro >= 975 and t >= 180:
+                if 2055 not in meus_ids and ouro >= 975 and t >= 180 and not aram:
                     pergunta += " Leva uma sentinela de controle."
                 if da_pra and item:
                     falas.append((2, f"{pergunta} Aproveita a base e fecha {item}"))
@@ -924,7 +955,7 @@ class AoVivo:
             self.morto_ouro = False
             mo = self.momento(dados, eu)
             # quantos vivos de cada lado (só depois da fase de rota, quando a luta é de time)
-            if t >= 840 and cfg.get("aviso_vivos", True):
+            if t >= (120 if aram else 840) and cfg.get("aviso_vivos", True):
                 nos_v, eles_v = mo["vivos_nos"], mo["vivos_eles"]
                 if nos_v == 1 and eles_v >= 2:
                     estado_v, fala_v, prio_v = ("so", eles_v), \
@@ -944,7 +975,7 @@ class AoVivo:
                 self.estado_vivos = estado_v
             limite = cfg.get("aviso_ouro", 1600)
             if not falas and (linha is None or da_pra) and limite and ouro >= limite and t > 240 \
-                    and not mo["decisivo"] and self._pode("ouro", 180):
+                    and not mo["decisivo"] and not aram and self._pode("ouro", 180):
                 if da_pra:
                     falas.append((3, f"Ouro parado, se a wave deixar, volta e fecha {self.apelido(alvo_iid, itens_client)}"))
                 else:
@@ -1071,8 +1102,9 @@ class AoVivo:
                 else:
                     falas.append((2, "Inibidor deles caiu! Mantém a pressão."))
 
-        # --- avisos de objetivo (1 minuto antes)
-        for chave, quando, nome_obj, dica in (
+        aram = e_aram(dados)
+        # --- avisos de objetivo (1 minuto antes; no ARAM não tem dragão nem Barão)
+        for chave, quando, nome_obj, dica in () if aram else (
                 ("drag", prox_drag, nome_drag, "Empurra a bot e prepara a visão no rio."),
                 ("barao", prox_barao, "Barão", "Agrupa com o time e não morra antes.")):
             falta = quando - t
@@ -1104,7 +1136,7 @@ class AoVivo:
                 self.avisados.add(("seis", j.get("championName")))
                 falas.append((2, f"{j.get('championName')} chegou no 6 antes de você. Cuidado com o all-in."))
 
-        if 600 <= t < 660 and "cs10" not in self.avisados:
+        if 600 <= t < 660 and "cs10" not in self.avisados and not aram:
             self.avisados.add("cs10")
             cs = int((eu.get("scores") or {}).get("creepScore", 0) or 0)
             if cs >= 80:
@@ -1117,9 +1149,9 @@ class AoVivo:
         # --- janela
         def situacao(quando):
             return "no mapa" if t >= quando else f"em {_mmss(quando - t)} (nasce {_mmss(quando)})"
-        linhas = [f"{nome_drag}: {situacao(prox_drag)}",
-                  f"Barão: {situacao(prox_barao)}",
-                  f"Dragões: nós {drag[True]} × {drag[False]} eles"]
+        linhas = [] if aram else [f"{nome_drag}: {situacao(prox_drag)}",
+                                  f"Barão: {situacao(prox_barao)}",
+                                  f"Dragões: nós {drag[True]} × {drag[False]} eles"]
         for p, f in falas:
             self._registrar(t, f"falou: {f}   (dragão em {_mmss(prox_drag)}, barão em {_mmss(prox_barao)})")
-        return {"secoes": [("Objetivos", linhas)], "falas": falas}
+        return {"secoes": [("Objetivos", linhas)] if linhas else [], "falas": falas}

@@ -15,6 +15,14 @@ O QUE ELE FAZ
   de ADC e mostra o que o time precisa (dano físico/mágico, frontline, engage; de suporte, quais combinam
   com o seu ADC). Em jogo, lê as runas do seu oponente direto, e o coach avalia de acordo com a rota.
 - Lê os bans do time inimigo e deduz o plano deles (ex.: baniram Soraka -> espere poke).
+- COMO JOGAR CONTRA: no começo da partida ela fala como jogar contra o ADC e o suporte deles, com o que o
+  seu campeão tem ("Guarde o seu E pro gancho do Thresh"), e quando alguém deles fica forte, como lidar com
+  ele. Dicas em regras.json -> "contra".
+- ARAM (normal e Caos): na seleção mostra a força do seu campeão no ARAM, o banco e se vale trocar ("Vale
+  trocar pelo Xerath do banco"), o que falta no time e dicas gerais. Na partida, dicas contra o time deles
+  inteiro (os 2 mais perigosos são falados), sem dragão/Barão, sentinela ou "volta pra base". No fim, um
+  resumo curto (dano, mortes e participação comparados com o seu time); não entra no histórico do coach.
+  Força dos campeões em regras.json -> "meta_aram". Pra testar: python assistente_draft.py --simular --aram
 - Sugere ban na sua vez de banir. Deixe o campeão que você quer jogar em hover no começo (planejamento): ela
   fala "Já que você vai de Kog'Maw, o melhor ban é X" e mostra 3 opções com o motivo (quem ganha a lane dele,
   quem te venceu de verdade no seu histórico, força no patch). Trocou o hover, o ban muda junto. Nunca sugere

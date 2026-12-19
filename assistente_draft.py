@@ -244,7 +244,15 @@ class ClientLoL:
         s = self.get("/lol-gameflow/v1/session") or {}
         return ((s.get("gameData") or {}).get("queue") or {}).get("description", "")
 
+    def e_aram(self):
+        """A partida/seleção atual é ARAM (normal ou Caos/Mayhem)? Pelo modo e pelo mapa (Abismo Uivante = 12)."""
+        s = self.get("/lol-gameflow/v1/session") or {}
+        q = (s.get("gameData") or {}).get("queue") or {}
+        return "ARAM" in str(q.get("gameMode", "")).upper() or q.get("mapId") == 12 or q.get("id") in FILAS_ARAM
 
+
+FILAS_ARAM = {450, 720, 2400}   # ARAM, ARAM do Clash, ARAM: Caos (Mayhem)
+NOTA_TXT = {5: "S", 4: "A", 3: "B", 2: "C", 1: "D"}
 ROTAS = {"top": "topo", "jungle": "selva", "middle": "meio", "bottom": "atirador", "utility": "suporte"}
 
 
@@ -254,6 +262,8 @@ class Analise:
         self.cfg = cfg
         self.r = regras
         self.fonte = fonte  # ClientLoL ou Simulador (precisa de campeoes() e detalhe())
+        self.aram = None    # True na seleção de ARAM (o trabalhador confere pelo client)
+        self.meta_aram = {norm(k): v for k, v in (regras.get("meta_aram") or {}).items() if not k.startswith("_")}
         self.grupos = {g: {norm(x) for x in lst} for g, lst in regras["grupos"].items()}
         self.perfis = {norm(k): dict(v, nome=k) for k, v in regras["perfis"].items()}
         self.match = {norm(k): {"ganha": {norm(x) for x in v["ganha"]},
@@ -644,6 +654,8 @@ class Analise:
 
     # --- análise completa: devolve o que mostrar e o que falar
     def analisar(self, sessao):
+        if self.aram:
+            return self.analisar_aram(sessao)
         e = self.ler_sessao(sessao)
         ali_inf = [self.info(c) for c in e["aliados"]]
         ini_inf = [self.info(c) for c in e["inimigos"]]
@@ -842,6 +854,82 @@ class Analise:
             if falas_b:
                 frase = ", ".join(falas_b)
                 out["falas"].append(("build", frase[0].upper() + frase[1:]))
+        return out
+
+    # ------------------------------------------------------------------ ARAM
+    def pontos_aram(self, i, outros):
+        """Quanto o campeão 'i' vale nesse time de ARAM: força no ARAM (meta_aram) + o que falta no time."""
+        nota = self.meta_aram.get(i["chave"], 3)
+        pts, motivos = (nota - 3) * 1.0, [f"tier {NOTA_TXT[nota]} no ARAM"]
+        c = self.contar(outros)
+        if c["tanque"] == 0 and "tanque" in i["grupos"]:
+            pts += 1
+            motivos.append("o time não tem tanque")
+        if c["engage"] == 0 and "engage" in i["grupos"]:
+            pts += 0.7
+            motivos.append("falta quem inicie")
+        if c["AD"] >= 3 and i["dano"] == "AP":
+            pts += 0.7
+            motivos.append("o time está muito AD")
+        elif c["AP"] >= 3 and i["dano"] == "AD":
+            pts += 0.7
+            motivos.append("o time está muito AP")
+        if "poke" in i["grupos"]:
+            pts += 0.3
+            motivos.append("poke rende no ARAM")
+        return pts, nota, motivos
+
+    def analisar_aram(self, sessao):
+        """Seleção do ARAM: não tem pick nem ban, nem rota. Mostra o seu campeão, o banco
+        (vale trocar?), o que falta no time e as dicas gerais. O time deles fica escondido até a partida."""
+        e = self.ler_sessao(sessao)
+        out = {"secoes": [], "falas": [], "conds": {}, "sugerido": None, "campeao": None,
+               "fase": "ARAM — seleção"}
+        ali_inf = [self.info(c) for c in e["aliados"]]
+        minha = self.info(e["eu"]["id"]) if e["eu"] and e["eu"].get("id") else None
+        banco = [b.get("championId") if isinstance(b, dict) else b
+                 for b in (sessao.get("benchChampions") or sessao.get("benchChampionIds") or [])]
+        banco = [self.info(c) for c in banco if c]
+        if minha:
+            out["campeao"] = minha["chave"]
+            pts_eu, nota_eu, mot_eu = self.pontos_aram(minha, ali_inf)
+            linhas = [f"{minha['nome']}: " + "; ".join(mot_eu) + "."]
+            p = self.perfis.get(minha["chave"])
+            if p:
+                linhas.append("Dica: " + p["dica"])
+            ranking = sorted(((self.pontos_aram(b, ali_inf), b) for b in banco), key=lambda x: -x[0][0])
+            if ranking:
+                (pts_b, nota_b, mot_b), melhor = ranking[0]
+                if pts_b >= pts_eu + 1:
+                    linhas.append(f"Vale trocar pel{'a' if cm.art(melhor['nome']) == 'a' else 'o'} "
+                                  f"{melhor['nome']} do banco: " + "; ".join(mot_b) + ". Seja rápido, é de quem clicar primeiro.")
+                    out["falas"].append(("aram_troca", f"Vale trocar pel{'a' if cm.art(melhor['nome']) == 'a' else 'o'} "
+                                         f"{melhor['nome']} do banco, {mot_b[0]}", melhor["chave"]))
+                else:
+                    linhas.append("Nada no banco é claramente melhor: fique com o seu.")
+            out["secoes"].append((f"Seu campeão no ARAM — tier {NOTA_TXT[nota_eu]}", linhas))
+            if ranking:
+                out["secoes"].append(("Banco", [f"{b['nome']} — tier {NOTA_TXT[n]}" + (f" ({'; '.join(m[1:])})" if m[1:] else "")
+                                                for (pts, n, m), b in ranking]))
+        time_todo = ali_inf + ([minha] if minha else [])
+        c = self.contar(time_todo)
+        comp = []
+        if len(time_todo) >= 4:
+            if c["tanque"] == 0:
+                comp.append("Ninguém de frontline: lute pra trás e com cuidado no começo.")
+            if c["AD"] >= 4:
+                comp.append("Time quase todo AD: eles vão fazer armadura.")
+            elif c["AP"] >= 4:
+                comp.append("Time quase todo AP: eles vão fazer resistência mágica.")
+            if c["poke"] >= 2:
+                comp.append(f"Time de poke ({', '.join(c['nomes']['poke'])}): desgaste antes de lutar.")
+            if c["engage"] >= 2:
+                comp.append(f"Bastante iniciação ({', '.join(c['nomes']['engage'])}): siga o engage.")
+        if comp:
+            out["secoes"].append(("Seu time", comp))
+        dicas = (self.r.get("aram") or {}).get("dicas") or []
+        if dicas:
+            out["secoes"].append(("Dicas de ARAM", dicas))
         return out
 
     def analisar_outra_rota(self, e, pos, ali, ini, ali_inf, ini_inf, txt_bans, fala_bans, out):
@@ -1100,6 +1188,10 @@ class Simulador:
     }
 
     ouro_sim = 1500
+    aram = False   # --simular --aram: seleção e partida de ARAM
+
+    def e_aram(self):
+        return Simulador.aram
 
     def __init__(self):
         self.t0 = time.time()
@@ -1121,7 +1213,16 @@ class Simulador:
         return "ChampSelect" if t < 30 else "InProgress" if t < 40 else "EndOfGame"
 
     def sessao(self):
-        return Simulador.passo(int(self._t() // 5)) if self._t() < 30 else None
+        if self._t() >= 30:
+            return None
+        if Simulador.aram:   # ARAM: campeão aleatório e banco pra trocar (time deles escondido)
+            n = int(self._t() // 5)
+            return {"localPlayerCellId": 4, "benchEnabled": True,
+                    "benchChampions": [{"championId": c} for c in ([25, 22] if n < 2 else [25, 22, 15])],
+                    "myTeam": [{"cellId": i, "championId": c, "assignedPosition": ""}
+                               for i, c in enumerate([8, 11, 26, 14, 4])],
+                    "theirTeam": [], "actions": [], "timer": {"phase": "BAN_PICK"}}
+        return Simulador.passo(int(self._t() // 5))
 
     def id_partida(self):
         return 999
@@ -1151,19 +1252,20 @@ class Simulador:
                 for i, v in self.ITENS.items()}
 
     def fila(self):
-        return "Ranqueada Solo/Duo (simulação)"
+        return "ARAM (simulação)" if Simulador.aram else "Ranqueada Solo/Duo (simulação)"
 
     @staticmethod
     def ao_vivo_falso():
         def j(nome, time, pos, runa_id, runa, f1, f2, itens, k=0, d=0):
             return {"championName": nome, "rawChampionName": "game_character_displayname_" + nome.replace("'", ""),
-                    "team": time, "position": pos, "riotId": "eu#br1" if nome == "Jinx" else nome + "#x",
+                    "team": time, "position": "" if Simulador.aram else pos, "riotId": "eu#br1" if nome == "Jinx" else nome + "#x",
                     "runes": {"keystone": {"id": runa_id, "displayName": runa}},
                     "summonerSpells": {"summonerSpellOne": {"rawDisplayName": f"Generated_{f1}_DisplayName"},
                                        "summonerSpellTwo": {"rawDisplayName": f"Generated_{f2}_DisplayName"}},
                     "items": [{"itemID": i} for i in itens], "scores": {"kills": k, "deaths": d}}
         return {"activePlayer": {"riotId": "eu#br1", "currentGold": Simulador.ouro_sim},
-                "gameData": {"gameTime": 60}, "allPlayers": [
+                "gameData": {"gameTime": 60, "gameMode": "ARAM" if Simulador.aram else "CLASSIC",
+                             "mapNumber": 12 if Simulador.aram else 11}, "allPlayers": [
             j("Jinx", "ORDER", "BOTTOM", 8008, "Ritmo Fatal", "SummonerFlash", "SummonerHeal", [3031, 3094]),
             j("Lulu", "ORDER", "UTILITY", 8214, "Invocar Aery", "SummonerFlash", "SummonerExhaust", []),
             j("Lucian", "CHAOS", "BOTTOM", 8005, "Pressione o Ataque", "SummonerFlash", "SummonerHeal", [3072]),
@@ -1199,7 +1301,7 @@ class Simulador:
             parts.append({"participantId": pid, "teamId": team, "championId": cid, "spell1Id": 4,
                           "spell2Id": 7, "stats": st, "timeline": {"lane": lane, "role": role}})
         idents = [{"participantId": i, "player": {"puuid": "eu" if i == 5 else f"x{i}"}} for i in range(1, 11)]
-        return {"gameId": 999, "gameDuration": 1920, "queueId": 420, "participants": parts,
+        return {"gameId": 999, "gameDuration": 1920, "queueId": 450 if Simulador.aram else 420, "participants": parts,
                 "participantIdentities": idents}
 
     @staticmethod
@@ -1559,6 +1661,45 @@ class Janela:
 FILAS_SR = {400, 420, 430, 440, 480, 490}  # normais, solo/duo, flex, rápida/swiftplay
 
 
+def resumo_aram(fonte, jg):
+    """Resumo curto de ARAM (o coach completo é do Summoner's Rift: farm, visão e objetivos não valem aqui).
+    Olha o que importa no ARAM: dano, mortes e participação nas lutas, comparado com o seu time.
+    Não entra no histórico do coach."""
+    eu = next((j for j in jg["jogadores"] if j["pid"] == jg.get("meu_pid")), None)
+    if not eu:
+        return None
+    try:
+        nome = (fonte.campeoes().get(eu["champ"]) or {}).get("name") or "?"
+    except Exception:
+        nome = "?"
+    time_eu = [j for j in jg["jogadores"] if j["time"] == eu["time"]]
+    dano_t = sum(j["dano"] for j in time_eu) or 1
+    pct = round(100 * eu["dano"] / dano_t)
+    pos_dano = sorted(time_eu, key=lambda j: -j["dano"]).index(eu) + 1
+    pos_tank = sorted(time_eu, key=lambda j: -j["dano_recebido"]).index(eu) + 1
+    abates_t = sum(j["k"] for j in time_eu) or 1
+    part = round(100 * (eu["k"] + eu["a"]) / abates_t)
+    media_mortes = sum(j["d"] for j in time_eu) / len(time_eu)
+    res = "Vitória" if eu["vitoria"] else "Derrota"
+    linhas = [f"{nome}: {eu['k']}/{eu['d']}/{eu['a']}",
+              f"Dano em campeões: {eu['dano']:,}".replace(",", ".") + f" ({pct}% do time, {pos_dano}º do time)",
+              f"Participação em abates: {part}%",
+              f"Dano recebido: {pos_tank}º do time",
+              f"Mortes: {eu['d']} (média do time {media_mortes:.1f})"]
+    obs = []
+    if eu["d"] >= media_mortes + 3:
+        obs.append("Você morreu bem mais que o time: no ARAM, pegue os pacotes de vida e espere o engage do time.")
+    if part < 45:
+        obs.append("Pouca participação nas lutas: fique mais perto do time, a luta é o tempo todo.")
+    if pct >= 28 or pos_dano == 1:
+        obs.append("Você carregou no dano: continue assim.")
+    elif pct < 15 and pos_tank > 2:
+        obs.append("Pouco dano e pouco dano recebido: você ficou longe demais das lutas.")
+    secoes = [("Resumo", linhas)] + ([("O que observar", obs)] if obs else [])
+    fala = f"{res}! {eu['k']}, {eu['d']} e {eu['a']}, com {pct}% do dano do time."
+    return {"titulo": f"ARAM — {res} de {nome}", "secoes": secoes, "fala": fala, "registro": None}
+
+
 def montar_coach(fonte, coach, gid, draft):
     """Tenta montar o resumo da partida. Devolve None se os dados ainda não chegaram."""
     jg, tl = None, None
@@ -1574,6 +1715,8 @@ def montar_coach(fonte, coach, gid, draft):
         if not eog:
             return None
         jg = cm.normalizar_eog(eog)
+    if jg.get("fila") in FILAS_ARAM:
+        return resumo_aram(fonte, jg)
     if jg.get("fila") and jg["fila"] not in FILAS_SR:
         return {"titulo": "Modo de jogo sem análise", "secoes": [("Resumo", [
             "O coach analisa partidas normais e ranqueadas no Summoner's Rift."])], "fala": None, "registro": None}
@@ -1619,10 +1762,17 @@ def trabalhador(args, cfg, regras, saida, voz):
                     continue
                 fonte.campeoes()
             fase = fonte.fase()
+            if fase != "ChampSelect":
+                analise.aram = None   # a próxima seleção confere o modo de novo
             if fase == "ChampSelect":
                 relatorio, pendente = None, None
                 s = fonte.sessao()
                 if s:
+                    if analise.aram is None:   # uma vez por seleção (o modo não muda no meio)
+                        try:
+                            analise.aram = bool(fonte.e_aram()) or bool(s.get("benchEnabled"))
+                        except Exception:
+                            analise.aram = bool(s.get("benchEnabled"))
                     out = analise.analisar(s)
                     fala_build = next((f[1] for f in out["falas"] if f[0] == "build"), None)
                     draft = {"conds": out["conds"], "sugerido": out["sugerido"] or draft.get("sugerido"),
@@ -1643,7 +1793,12 @@ def trabalhador(args, cfg, regras, saida, voz):
                     ultimo_vivo, inicio_falado = 0, False
                     if voz_em_jogo and narrar:
                         voz.falar("Partida começando. Tô de olho, boa sorte!", 2)
-                    foco = coach.ler_foco() if cfg.get("foco_inicio", True) else None
+                    try:
+                        aram_agora = bool(fonte.e_aram())
+                    except Exception:
+                        aram_agora = False
+                    # o foco vem da análise do Summoner's Rift (farm, mortes antes dos 15...): no ARAM não serve
+                    foco = coach.ler_foco() if cfg.get("foco_inicio", True) and not aram_agora else None
                     if voz_em_jogo and foco:  # um hábito por vez: o ponto nº 1 da última análise
                         voz.falar(cm.para_fala(f"Foco de hoje: {foco[0].lower() + foco[1:]}."), 2, validade=120)
                     try:
@@ -1793,10 +1948,12 @@ def trabalhador(args, cfg, regras, saida, voz):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--simular", action="store_true", help="seleção de mentira, pra testar")
+    ap.add_argument("--aram", action="store_true", help="com --simular: simula uma partida de ARAM")
     ap.add_argument("--historico", action="store_true", help="analisa suas últimas partidas assim que abrir")
     ap.add_argument("--sem-janela", action="store_true", help="só texto no terminal")
     ap.add_argument("--testar-voz", action="store_true", help="fala os termos do jogo pra conferir a pronúncia")
     args = ap.parse_args()
+    Simulador.aram = bool(getattr(args, "aram", False))
     try:
         if atualizar_codigo(carregar_json("config.json")):
             # reabre com a versão nova (uma vez só: a variável evita laço)

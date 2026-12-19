@@ -19,5 +19,8 @@
      Fonte: página de build de cada campeão no OP.GG (op.gg/lol/champions/<nome>/build/adc), "core builds":
      a mais usada vira o `padrao`; a 2ª mais usada vira o `alternativo` com o `alt_quando` que fizer sentido.
      Código de item desconhecido: procure "<nome do item> item ID" (metabot.gg ou u.gg mostram o ID).
+   - `meta_aram`: nota de 1 a 5 de cada campeão no ARAM normal (toda semana, como o `meta`): combinar a taxa de
+     vitória de 2+ fontes de ARAM do patch (ex.: aram.zone e mobatrainer.com/lol/aram-tier-list), comparando cada
+     campeão com a mediana da fonte. Atualizar também `meta_aram._patch`.
 4. Atualizar `versao` (data AAAA-MM-DD, sempre maior que a anterior) e `patch`, e registrar o resumo em `HISTORICO.md`.
 5. Conferir que o JSON é válido (`python -m json.tool regras.json`) antes do commit.
