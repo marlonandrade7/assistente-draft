@@ -1,0 +1,5 @@
+{
+ "_sobre": "Copie este arquivo para config_voz_local.json (na mesma pasta do programa) e preencha. Esse arquivo fica só no seu PC: o .gitignore impede que ele vá pro GitHub. Só é preciso pra usar o Azure (\"voz_provedor\": \"azure\" no config.json).",
+ "azure_chave": "COLE_AQUI_A_CHAVE_1_DO_RECURSO_SPEECH",
+ "azure_regiao": "brazilsouth"
+}

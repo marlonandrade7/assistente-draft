@@ -9,3 +9,5 @@ logs/
 backup_codigo/
 foco.txt
 historico_analisado_em.txt
+config_voz_local.json
+voz_log.txt

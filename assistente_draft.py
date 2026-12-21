@@ -1006,37 +1006,226 @@ class Analise:
 
 
 # ---------------------------------------------------------------- voz (Windows, sem instalar nada)
+VOZ_FORMATO_CACHE = 2          # muda quando o jeito de gerar o áudio muda (invalida o cache antigo)
+VOZ_CACHE_MAX_MB = 200          # passou disso, apaga os áudios mais antigos até 150 MB
+VOZ_CACHE_MAX_DIAS = 60         # áudio sem uso há mais tempo que isso é apagado
+VOZ_FAIXA_VEL = (8, 12)         # temperos seguros da voz animada (%)
+VOZ_FAIXA_TOM = (10, 20)        # (Hz)
+# vozes que o usuário bloqueou: guardadas só como hash do nome da pessoa da voz, pra o nome não aparecer
+# no código, na janela nem no log. Vale pra qualquer provedor (edge, Azure, Windows).
+VOZES_PROIBIDAS = {"ba83a3b33a8d1118ab39c321e80675fafed230d561983c526a3324225810bc16"}
+
+
+def voz_proibida(nome):
+    """A voz é uma das bloqueadas? Olha cada palavra do nome sem os sufixos comuns
+    ('pt-BR-XxxNeural', 'Microsoft Xxx Online (Natural)')."""
+    s = unicodedata.normalize("NFKD", str(nome or "")).encode("ascii", "ignore").decode().lower()
+    for lixo in ("multilingual", "neural", "online", "natural", "desktop", "microsoft"):
+        s = s.replace(lixo, " ")
+    import hashlib
+    return any(hashlib.sha256(p.encode()).hexdigest() in VOZES_PROIBIDAS for p in re.split(r"[^a-z]+", s) if p)
+
+
+def _tempero(valor, unidade, faixa, padrao):
+    """'+10%' / '+15Hz' dentro da faixa segura. Devolve (texto no formato do provedor, ajuste ou None)."""
+    m = re.match(r"^\s*([+-]?)\s*(\d+(?:[.,]\d+)?)\s*(%|hz)?\s*$", str(valor if valor is not None else padrao), re.I)
+    n = float(m.group(2).replace(",", ".")) * (-1 if m.group(1) == "-" else 1) if m else float(padrao.strip("+%Hz"))
+    final = int(round(min(max(n, faixa[0]), faixa[1])))
+    txt = f"{'+' if final >= 0 else ''}{final}{unidade}"
+    return txt, (None if txt == str(valor) else f"{valor!r} virou {txt}")
+
+
+class _ProvedorEdge:
+    """Voz neural da Microsoft pelo edge-tts (de graça, precisa de internet)."""
+    nome = "edge"
+    aviso_log = None
+
+    def __init__(self, local):
+        import edge_tts  # noqa: F401  (ImportError = não instalado)
+
+    def vozes(self, timeout=10):
+        import asyncio
+        import edge_tts
+        lista = asyncio.run(asyncio.wait_for(edge_tts.list_voices(), timeout))
+        return {v.get("ShortName") for v in lista}
+
+    def sintetizar(self, texto, voz, vel, tom, destino, timeout):
+        import asyncio
+        import edge_tts
+        try:
+            com = edge_tts.Communicate(texto, voz, rate=vel, pitch=tom, connect_timeout=5,
+                                       receive_timeout=max(3, int(timeout)))
+        except TypeError:   # edge-tts antigo, sem tom: fala sem o tom (a mesma voz), e o log avisa
+            self.aviso_log = "edge-tts antigo não aceita tom; falando sem tom (rode: pip install --upgrade edge-tts)"
+            com = edge_tts.Communicate(texto, voz, rate=vel)
+        asyncio.run(asyncio.wait_for(com.save(destino), timeout))
+
+
+class _ProvedorAzure:
+    """Azure Speech (a mesma família de vozes, com chave própria; o nível gratuito dá 500 mil caracteres/mês).
+    Chave e região: variáveis AZURE_SPEECH_KEY / AZURE_SPEECH_REGION ou config_voz_local.json
+    (fica só no PC, fora do Git). A chave nunca vai pro log."""
+    nome = "azure"
+
+    def __init__(self, local):
+        self.chave = os.environ.get("AZURE_SPEECH_KEY") or (local or {}).get("azure_chave") or ""
+        self.regiao = os.environ.get("AZURE_SPEECH_REGION") or (local or {}).get("azure_regiao") or ""
+        if not self.chave or not self.regiao:
+            raise RuntimeError("Azure sem chave ou região (config_voz_local.json ou variáveis de ambiente)")
+
+    def _pedir(self, caminho, dados=None, cab=None, timeout=10):
+        req = urllib.request.Request(f"https://{self.regiao}.tts.speech.microsoft.com{caminho}", data=dados,
+                                     headers=dict({"Ocp-Apim-Subscription-Key": self.chave,
+                                                   "User-Agent": "assistente-draft"}, **(cab or {})))
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:   # a mensagem nunca leva a chave
+            motivo = {401: "chave inválida", 403: "chave sem permissão", 429: "cota ou limite de uso atingido"}
+            raise RuntimeError(f"Azure respondeu {e.code} ({motivo.get(e.code, 'erro do serviço')})") from None
+        except Exception as e:
+            raise RuntimeError(f"Azure fora do ar ou sem rede ({type(e).__name__})") from None
+
+    def vozes(self, timeout=10):
+        lista = json.loads(self._pedir("/cognitiveservices/voices/list", timeout=timeout).decode("utf-8"))
+        return {v.get("ShortName") for v in lista}
+
+    def sintetizar(self, texto, voz, vel, tom, destino, timeout):
+        from xml.sax.saxutils import escape
+        lingua = "-".join(voz.split("-")[:2]) or "pt-BR"
+        ssml = (f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{lingua}'>"
+                f"<voice name='{voz}'><prosody rate='{vel}' pitch='{tom}'>{escape(texto)}</prosody></voice></speak>")
+        audio = self._pedir("/cognitiveservices/v1", ssml.encode("utf-8"),
+                            {"Content-Type": "application/ssml+xml",
+                             "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3"}, timeout)
+        with open(destino, "wb") as f:
+            f.write(audio)
+
+
+class _ProvedorWindows:
+    """Voz do próprio Windows (System.Speech), SÓ se autorizada pelo nome exato em voz_fallback_autorizado."""
+    nome = "windows"
+    LISTAR = ("Add-Type -AssemblyName System.Speech;"
+              "(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices()|"
+              "ForEach-Object{$_.VoiceInfo.Name}")
+    FALAR = ("Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+             "$s.SelectVoice($env:VOZ_NOME);$s.Rate=[int]$env:VOZ_VEL;$s.Speak($env:VOZ_TEXTO)")
+
+    def __init__(self, local):
+        if os.name != "nt":
+            raise RuntimeError("voz do Windows só existe no Windows")
+
+    def vozes(self, timeout=10):
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", self.LISTAR], capture_output=True,
+                           text=True, timeout=timeout, creationflags=0x08000000)
+        return {l.strip() for l in r.stdout.splitlines() if l.strip()}
+
+
 class Voz:
-    """Fala com voz neural da Microsoft (edge-tts, precisa de internet) e, se ela não estiver
-    disponível, com a voz do próprio Windows. As frases ficam numa fila com prioridade:
-    alerta urgente fura a fila e frase velha (que já não serve mais) é descartada."""
-    SCRIPT = (
-        "Add-Type -AssemblyName System.Speech;"
-        "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
-        "$v=$s.GetInstalledVoices()|Where-Object{$_.VoiceInfo.Culture.Name -eq 'pt-BR'}|Select-Object -First 1;"
-        "if($v){$s.SelectVoice($v.VoiceInfo.Name)};$s.Rate=[int]$env:VOZ_VEL;"
-        "$s.Speak($env:VOZ_TEXTO)"
-    )
+    """Fala com UMA voz autorizada, sem trocar sozinha.
+    - Provedor ('voz_provedor'): edge (edge-tts, padrão) ou azure (chave só no PC). A voz é conferida pelo nome
+      EXATO na lista do provedor antes de gerar áudio; se não estiver lá, não fala e avisa (janela + voz_log.txt).
+    - Fallback só se 'voz_fallback_autorizado' no config.json disser qual ({"provedor", "voz"}); sem ele, fica
+      sem voz. As vozes bloqueadas (VOZES_PROIBIDAS) são recusadas em qualquer caminho.
+    - Temperos da voz animada: velocidade +8 a +12% e tom +10 a +20 Hz ('voz_animada': false volta à voz antiga).
+    - Cache de MP3 (cache_voz/): frase repetida toca sem internet. Fila com prioridade: alerta urgente fura a fila
+      e interrompe uma dica que esteja tocando; frase vencida (ou cuja síntese passou da validade) é descartada."""
 
-    # vozes neurais em ordem de preferência. A multilíngue lê termos em inglês (lane, all-in, Draven)
-    # do jeito certo no meio da frase em português.
-    RESERVA = ["pt-BR-ThalitaMultilingualNeural", "pt-BR-AntonioNeural", "pt-BR-FranciscaNeural"]
-
-    def __init__(self, ativa=True, velocidade=1, neural="pt-BR-ThalitaMultilingualNeural", vel_neural="+5%"):
+    def __init__(self, ativa=True, cfg=None):
+        cfg = cfg or {}
         self.ativa = ativa and os.name == "nt"
-        self.vel = str(velocidade)
-        if neural == "pt-BR-FranciscaNeural":  # padrão antigo: troca pela multilíngue
-            neural = self.RESERVA[0]
-        self.neural = neural or ""
-        self.vel_neural = vel_neural or "+0%"
-        self.falhas_neural = 0
-        self.status = "neural (voz natural)" if self.neural else "Windows"
+        self.vel = str(cfg.get("velocidade_voz", 1))           # velocidade da voz do Windows (-10 a 10)
         self.log = os.path.join(PASTA, "voz_log.txt")
         self.cache = os.path.join(PASTA, "cache_voz")
+        self.usar_cache = cfg.get("voz_cache", True)
+        self.aviso = None                                      # texto curto pra janela quando a voz não pode falar
+        self.status = "conferindo a voz…"
         self.fila = queue.PriorityQueue()
         self._seq = 0
         self._trava = threading.Lock()
+        self._interromper = False
+        self.tocando_prio = None
+        self.local = self._ler_local()
+        animada = cfg.get("voz_animada", True)
+        if animada:
+            self.vel_neural, aj_v = _tempero(cfg.get("voz_neural_velocidade", "+10%"), "%", VOZ_FAIXA_VEL, "+10%")
+            self.tom, aj_t = _tempero(cfg.get("voz_neural_tom", "+15Hz"), "Hz", VOZ_FAIXA_TOM, "+15Hz")
+            for aj in (aj_v, aj_t):
+                if aj:
+                    self._registrar(f"tempero ajustado pra faixa segura: {aj}")
+        else:  # a voz de antes (sem tom, um pouco mais rápida que o normal)
+            self.vel_neural, self.tom = str(cfg.get("voz_neural_velocidade", "+5%")), "+0Hz"
+        # a voz escolhida e, se houver, o reserva que VOCÊ autorizou
+        self.opcoes = [(str(cfg.get("voz_provedor", "edge")).lower(),
+                        cfg.get("voz_neural", "pt-BR-ThalitaMultilingualNeural"))]
+        fb = cfg.get("voz_fallback_autorizado")
+        if isinstance(fb, dict) and fb.get("provedor") and fb.get("voz"):
+            self.opcoes.append((str(fb["provedor"]).lower(), fb["voz"]))
+        self.provedor = None
+        self.neural = ""            # nome da voz em uso (vazio = sem voz)
+        self.so_cache = False       # sem rede pra conferir/gerar: só toca o que já está salvo dessa voz
+        self.validado_em = 0
+        self._validada = threading.Event()
         threading.Thread(target=self._loop, daemon=True).start()
+
+    # ---------------------------------------------------------------- escolha e trava da voz
+    def _ler_local(self):
+        try:
+            with open(os.path.join(PASTA, "config_voz_local.json"), encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+
+    PROVEDORES = {"edge": _ProvedorEdge, "azure": _ProvedorAzure, "windows": _ProvedorWindows}
+
+    def validar(self):
+        """Confere, na lista do provedor, que a voz configurada existe com o nome EXATO. Uma vez por sessão
+        (e de novo depois de um erro). Nunca troca por voz parecida: só pelo reserva autorizado."""
+        motivos, sem_rede = [], None
+        self.validado_em = time.time()
+        for prov_nome, voz in self.opcoes:
+            if voz_proibida(voz):
+                motivos.append(f"{prov_nome}: voz configurada é uma voz proibida, recusada")
+                continue
+            try:
+                prov = self.PROVEDORES[prov_nome](self.local)
+            except KeyError:
+                motivos.append(f"provedor desconhecido: {prov_nome}")
+                continue
+            except Exception as e:
+                motivos.append(f"{prov_nome}: indisponível ({e})")
+                continue
+            try:
+                existe = voz in prov.vozes()
+            except Exception as e:
+                motivos.append(f"{prov_nome}: não consegui listar as vozes ({type(e).__name__}: {str(e)[:120]})")
+                sem_rede = sem_rede or (prov, voz)
+                continue
+            if not existe:
+                motivos.append(f"{prov_nome}: a voz pedida ({voz}) não está na lista do provedor")
+                continue
+            self.provedor, self.neural, self.so_cache = prov, voz, False
+            self.aviso = None if (prov_nome, voz) == self.opcoes[0] else \
+                f"Voz principal indisponível; usando o reserva autorizado ({prov_nome})."
+            self.status = f"{voz} ({prov_nome}, {self.vel_neural}, {self.tom})"
+            self._registrar(f"voz ok: provedor={prov_nome} voz={voz} vel={self.vel_neural} tom={self.tom}"
+                            + (f" | antes: {'; '.join(motivos)}" if motivos else ""))
+            self._validada.set()
+            return True
+        if sem_rede:   # a voz não sumiu, a rede é que falhou: frases já salvas dessa mesma voz continuam
+            self.provedor, self.neural = sem_rede
+            self.so_cache = True
+            self.status = f"{self.neural}: sem rede, só frases já salvas"
+            self.aviso = "Voz sem internet: só as frases já salvas tocam. Tento de novo em 2 minutos."
+            self._registrar("sem rede pra conferir a voz; modo só cache: " + "; ".join(motivos))
+            self._validada.set()
+            return False
+        self.provedor, self.neural, self.so_cache = None, "", False
+        self.status = "sem voz (a voz autorizada não está disponível, veja voz_log.txt)"
+        self.aviso = "Voz desligada: a voz autorizada não está disponível agora. Veja voz_log.txt."
+        self._registrar("voz recusada, nenhuma voz autorizada disponível: " + "; ".join(motivos))
+        self._validada.set()
+        return False
 
     # trocas que valem pra qualquer voz (siglas que ela soletraria esquisito)
     TROCAS = [(r"\bKDA\b", "K D A"), (r"(\d+)x\b", r"\1 vezes"), (r"\bCC\b", "controle"), (r"\bR\b", "ultimate")]
@@ -1069,11 +1258,15 @@ class Voz:
              "Seu suporte encantador protege hipercarry", "Bane o Draven", "Vai de Kai'Sa, combina muito com Nautilus",
              "Jogo perfeito pra Michelle", "Kog'Maw e Miss Fortune", "Já dá pra comprar Lembranças do Lorde Dominik",
              "Eles têm muito burst, guarde o flash", "Cuidado com gank, o jungle deles sumiu"]
+    # o clima novo: uma animada, uma de item, uma de alerta
+    TESTE_ANIMADA = [("Bora! Seleção começou e eu tô no gás, vamo subir esse elo!", 3),
+                     ("Já pode fechar o Gume, partiu dano!", 2),
+                     ("Vida baixa, recua!", 1)]
 
     def pronuncia(self, texto):
         """Ajusta o texto pra voz. A multilíngue já fala inglês direito: só troca siglas.
         As outras recebem os nomes escritos do jeito que se fala (Draven -> Dréiven)."""
-        multi = "Multilingual" in self.neural and self.falhas_neural < 3
+        multi = "Multilingual" in (self.neural or self.opcoes[0][1])
         nomes = dict(self.TERMOS_MULTI, **self.extra_multi) if multi else dict(self.NOMES, **self.extra)
         for nome in sorted(nomes, key=len, reverse=True):
             texto = re.sub(r"(?<![\w'])" + re.escape(nome) + r"(?![\w'])", nomes[nome], texto,
@@ -1100,6 +1293,8 @@ class Voz:
             seq = self._seq
         prazo = validade if validade is not None else (25 if prioridade <= 1 else 12)
         self.fila.put((prioridade, seq, time.time() + prazo, texto))
+        if prioridade <= 1 and (self.tocando_prio or 0) > 1:
+            self._interromper = True   # alerta urgente corta a dica/frase normal que está saindo
 
     def ler(self, titulo, secoes, so=None):
         """Lê um relatório em voz alta, seção por seção, item por item (na ordem).
@@ -1114,73 +1309,187 @@ class Voz:
             self.falar(cm.para_fala(parte), 3, validade=1800)
 
     def parar(self):
-        """Esvazia a fila (a frase que já está saindo termina)."""
+        """Esvazia a fila e corta a frase que está saindo."""
         try:
             while True:
                 self.fila.get_nowait()
         except queue.Empty:
             pass
+        if self.tocando_prio:
+            self._interromper = True
 
+    # ---------------------------------------------------------------- laço, cache e reprodução
     def _loop(self):
+        self.validar()
+        self._limpar_cache()
         while True:
             prio, _, prazo, texto = self.fila.get()
             if not self.ativa:
                 continue
             if time.time() > prazo:
-                continue  # passou o momento, não adianta mais falar
-            if self.neural and self.falhas_neural < 3 and self._neural(self.pronuncia(texto)):
+                self._registrar(f"descartada (venceu na fila, prioridade {prio}): {texto[:60]}")
                 continue
-            self._windows(self.pronuncia(texto))
+            if not self.provedor:
+                self._registrar(f"não falada (sem voz autorizada): {texto[:60]}")
+                continue
+            try:
+                self._falar_agora(prio, prazo, self.pronuncia(texto))
+            except Exception as e:  # nada aqui pode derrubar a fila
+                self._registrar(f"erro ao falar ({type(e).__name__}: {str(e)[:120]})")
 
-    def _neural(self, texto):
+    def _arquivo(self, texto):
+        import hashlib
+        chave = f"v{VOZ_FORMATO_CACHE}|{self.provedor.nome}|{self.neural}|{self.vel_neural}|{self.tom}|{texto}"
+        return os.path.join(self.cache, hashlib.sha256(chave.encode("utf-8")).hexdigest()[:40] + ".mp3")
+
+    @staticmethod
+    def _mp3_ok(arq):
         try:
-            import asyncio
-            import ctypes
-            import hashlib
-            import edge_tts
-        except Exception as e:
-            self.falhas_neural = 99  # edge-tts não instalado: usa a voz do Windows
-            self.status = "Windows (robótica): edge-tts não instalado, rode o iniciar.bat"
-            self._registrar(f"edge-tts não instalado ({e!r}); usando a voz do Windows")
-            return False
-        try:
-            os.makedirs(self.cache, exist_ok=True)
-            nome = hashlib.md5(f"{self.neural}|{self.vel_neural}|{texto}".encode("utf-8")).hexdigest()
-            arq = os.path.join(self.cache, nome + ".mp3")
-            if not os.path.exists(arq):  # frase repetida sai na hora, do cache
-                tmp = arq + ".tmp"
-                asyncio.run(edge_tts.Communicate(texto, self.neural, rate=self.vel_neural,
-                                                connect_timeout=5).save(tmp))
-                os.replace(tmp, arq)
-            mci = ctypes.windll.winmm.mciSendStringW
-            mci("close voz", None, 0, None)
-            if mci(f'open "{arq}" type mpegvideo alias voz', None, 0, None) != 0:
-                raise OSError("não consegui abrir o áudio")
-            mci("play voz wait", None, 0, None)
-            mci("close voz", None, 0, None)
-            self.falhas_neural = 0
-            self.status = "neural (voz natural)"
-            return True
-        except Exception as e:
-            self._registrar(f"voz neural {self.neural} falhou ({e!r})")
-            if "Multilingual" in self.neural or self.neural not in self.RESERVA:
-                # essa voz não respondeu: tenta a próxima da lista antes de cair na do Windows
-                prox = [v for v in self.RESERVA if v != self.neural and "Multilingual" not in v]
-                if prox and self.falhas_neural == 0:
-                    self.neural = prox[0]
-                    self._registrar(f"trocando pra voz {self.neural}")
-                    return self._neural(texto)
-            self.falhas_neural += 1
-            self.status = "Windows (robótica): a voz neural falhou, veja voz_log.txt"
+            if os.path.getsize(arq) < 512:
+                return False
+            with open(arq, "rb") as f:
+                ini = f.read(3)
+            return ini == b"ID3" or (ini[0] == 0xFF and ini[1] & 0xE0 == 0xE0)
+        except Exception:
             return False
 
-    def _windows(self, texto):
-        env = dict(os.environ, VOZ_TEXTO=texto, VOZ_VEL=self.vel)
+    def _falar_agora(self, prio, prazo, texto):
+        if self.provedor.nome == "windows":
+            return self._tocar_windows(prio, texto)
+        os.makedirs(self.cache, exist_ok=True)
+        arq = self._arquivo(texto) if self.usar_cache else \
+            os.path.join(self.cache, f"tmp_{os.getpid()}_{threading.get_ident()}.mp3")
+        hit = self.usar_cache and self._mp3_ok(arq)
+        if not hit and self.so_cache and time.time() - self.validado_em > 120:
+            self.validar()          # de 2 em 2 minutos tenta voltar ao normal
+            if not self.provedor:
+                return
+            if self.provedor.nome == "windows":   # reserva autorizado
+                return self._tocar_windows(prio, texto)
+            if self.usar_cache:
+                arq = self._arquivo(texto)
+                hit = self._mp3_ok(arq)
+        if not hit and self.so_cache:
+            self._registrar(f"não falada (sem rede e fora do cache): {texto[:60]}")
+            return
+        if not hit:
+            for tentativa in (1, 2):   # arquivo vazio ou corrompido: regenera uma vez
+                falta = prazo - time.time()
+                if falta <= 0.5:
+                    self._registrar(f"descartada (a síntese passaria da validade): {texto[:60]}")
+                    return
+                t0 = time.time()
+                try:
+                    self.provedor.sintetizar(texto, self.neural, self.vel_neural, self.tom, arq + ".tmp",
+                                             timeout=min(falta, 15))
+                    os.replace(arq + ".tmp", arq)
+                except Exception as e:
+                    self._registrar(f"síntese falhou ({self.provedor.nome}, {self.neural}): "
+                                    f"{type(e).__name__}: {str(e)[:120]}")
+                    for x in (arq + ".tmp", arq):
+                        try:
+                            os.remove(x)
+                        except OSError:
+                            pass
+                    if tentativa == 2:
+                        self.validar()   # revalida: a voz pode ter sumido da lista ou a rede caiu
+                        return
+                    continue
+                if getattr(self.provedor, "aviso_log", None):
+                    self._registrar(self.provedor.aviso_log)
+                    self.provedor.aviso_log = None
+                if self._mp3_ok(arq):
+                    break
+                self._registrar("áudio gerado veio vazio ou corrompido" + (", gerando de novo" if tentativa == 1 else
+                                                                          ", frase descartada"))
+            else:
+                return
+            if time.time() > prazo:
+                self._registrar(f"descartada (síntese demorou {time.time() - t0:.1f}s, passou da validade): "
+                                f"{texto[:60]}")
+                return
+        else:
+            try:
+                os.utime(arq)   # marca como usado (a limpeza apaga os mais antigos primeiro)
+            except OSError:
+                pass
+        self._registrar(f"falou [{self.provedor.nome} {self.neural} cache {'hit' if hit else 'miss'}]: {texto[:80]}")
+        self._tocar(arq, prio)
+        if not self.usar_cache:
+            try:
+                os.remove(arq)
+            except OSError:
+                pass
+
+    def _tocar(self, arq, prio):
+        """Toca o MP3 sem travar a fila: confere a cada 50 ms se chegou alerta urgente pra cortar."""
+        import ctypes
+        mci = ctypes.windll.winmm.mciSendStringW
+        buf = ctypes.create_unicode_buffer(32)
+        mci("close voz", None, 0, None)
+        if mci(f'open "{arq}" type mpegvideo alias voz', None, 0, None) != 0:
+            raise OSError("não consegui abrir o áudio")
+        self._interromper, self.tocando_prio = False, prio
         try:
-            subprocess.run(["powershell", "-NoProfile", "-Command", self.SCRIPT], env=env,
-                           creationflags=0x08000000, timeout=300)
-        except Exception as e:
-            print("Voz falhou:", e)
+            mci("play voz", None, 0, None)
+            while True:
+                time.sleep(0.05)
+                mci("status voz mode", buf, 32, None)
+                if buf.value != "playing" or self._interromper:
+                    break
+        finally:
+            mci("close voz", None, 0, None)
+            self.tocando_prio = None
+            if self._interromper:
+                self._registrar("frase cortada por alerta urgente")
+            self._interromper = False
+
+    def _tocar_windows(self, prio, texto):
+        env = dict(os.environ, VOZ_TEXTO=texto, VOZ_VEL=self.vel, VOZ_NOME=self.neural)
+        self._registrar(f"falou [windows {self.neural}]: {texto[:80]}")
+        self._interromper, self.tocando_prio = False, prio
+        try:
+            p = subprocess.Popen(["powershell", "-NoProfile", "-Command", _ProvedorWindows.FALAR], env=env,
+                                 creationflags=0x08000000)
+            while p.poll() is None:
+                time.sleep(0.05)
+                if self._interromper:
+                    p.kill()
+                    break
+        finally:
+            self.tocando_prio = None
+            self._interromper = False
+
+    def _limpar_cache(self):
+        """Apaga áudios sem uso há mais de VOZ_CACHE_MAX_DIAS e, se passar de VOZ_CACHE_MAX_MB, os mais
+        antigos até 150 MB. Roda ao abrir, antes de qualquer frase (nada está tocando)."""
+        try:
+            arqs = [os.path.join(self.cache, n) for n in os.listdir(self.cache)]
+        except OSError:
+            return
+        agora, info = time.time(), []
+        for a in arqs:
+            try:
+                st = os.stat(a)
+            except OSError:
+                continue
+            if agora - st.st_mtime > VOZ_CACHE_MAX_DIAS * 86400 or a.endswith(".tmp") or "tmp_" in os.path.basename(a):
+                try:
+                    os.remove(a)
+                except OSError:
+                    pass
+            else:
+                info.append((st.st_mtime, st.st_size, a))
+        total = sum(s for _, s, _ in info)
+        if total > VOZ_CACHE_MAX_MB * 2 ** 20:
+            for _, s, a in sorted(info):
+                if total <= 150 * 2 ** 20:
+                    break
+                try:
+                    os.remove(a)
+                    total -= s
+                except OSError:
+                    pass
 
 
 # ---------------------------------------------------------------- simulador (pra testar sem o client)
@@ -1980,26 +2289,46 @@ def main():
     if args.testar_voz:
         Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}
         Voz.extra_multi = {k: v for k, v in (regras.get("pronuncia_multilingue") or {}).items() if not k.startswith("_")}
-        v = Voz(True, cfg.get("velocidade_voz", 1), cfg.get("voz_neural", "pt-BR-ThalitaMultilingualNeural"),
-                cfg.get("voz_neural_velocidade", "+5%"))
-        print("Teste de pronúncia. Anote o número das frases que soarem erradas.\n")
-        for n, frase in enumerate(Voz.TESTE, 1):
+        v = Voz(True, cfg)
+        prov, nome = v.opcoes[0]
+        print("Teste de voz")
+        print(f"  provedor: {prov} | voz: {nome} | velocidade: {v.vel_neural} | tom: {v.tom}"
+              f" | cache: {'ligado' if v.usar_cache else 'desligado'}")
+        v._validada.wait(30)
+        if not v.provedor or v.so_cache:
+            print(f"\nA voz autorizada NÃO está disponível agora: {v.status}.")
+            print("Nenhuma voz substituta foi usada. O motivo está no voz_log.txt (pasta do programa).")
+            print("Confira a internet; no Azure, a chave e a região no config_voz_local.json.")
+            return
+        print(f"  disponível: sim ({v.status})" + ("" if v.ativa else "  [fora do Windows: só texto]"))
+        apelidos = {int(k): t for k, t in (regras.get("apelidos_itens") or {}).items() if str(k).isdigit()}
+        apelidos = {**av.APELIDOS_ITENS, **apelidos}
+        frases = [(f, 2) for f in Voz.TESTE] + Voz.TESTE_ANIMADA + \
+            [(f"Já pode fechar {t}", 2) for t in list(dict.fromkeys(apelidos.values()))[:12]]
+        print("\nAnote o número das frases que soarem erradas.\n")
+        for n, (frase, prio) in enumerate(frases, 1):
             print(f"{n:2}. {frase}\n    (falado como: {v.pronuncia(frase)})")
-            v.falar(frase, 2, validade=600)
-            while not v.fila.empty():
+            v.falar(frase, prio, validade=600)
+            while not v.fila.empty() or v.tocando_prio:
                 time.sleep(0.2)
-            time.sleep(2.5)
+            time.sleep(1.5 if v.ativa else 0)
         print("\nPra corrigir: no regras.json, em \"pronuncia_multilingue\", escreva o termo e como ele deve soar,")
         print('ex.: "engage": "enguêidji". Ou me mande os números que eu ajusto.')
         return
-    voz = Voz(cfg.get("voz", True), cfg.get("velocidade_voz", 1),
-              cfg.get("voz_neural", "pt-BR-ThalitaMultilingualNeural"), cfg.get("voz_neural_velocidade", "+5%"))
+    voz = Voz(cfg.get("voz", True), cfg)
     Voz.extra = {k: v for k, v in (regras.get("pronuncia") or {}).items() if not k.startswith("_")}
     Voz.extra_multi = {k: v for k, v in (regras.get("pronuncia_multilingue") or {}).items() if not k.startswith("_")}
     if os.environ.get("ASSISTENTE_ATUALIZADO"):
         voz.falar("Atualizei o programa pra versão nova", 2, validade=60)
     voz.falar("Assistente pronta, bora jogar", 2, validade=60)
-    saida = queue.Queue()
+    class SaidaComAviso(queue.Queue):
+        """Tudo que vai pra janela leva junto, no topo, o aviso curto da voz (quando a voz não pode falar)."""
+        def put(self, item, *a, **k):
+            if voz.aviso and isinstance(item, tuple) and len(item) == 2 and isinstance(item[1], list):
+                item = (item[0], [("Voz", [voz.aviso])] + item[1])
+            return super().put(item, *a, **k)
+
+    saida = SaidaComAviso()
     args.pedido_hist = threading.Event()  # aba Histórico -> "Analisar agora"
     args.pedido_det = queue.Queue()       # aba Partidas -> "Análise detalhada" (id da partida)
     args.det_prontos = queue.Queue()      # trabalhador -> janela (arquivo pronto)
