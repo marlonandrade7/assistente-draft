@@ -1196,14 +1196,28 @@ class Voz:
                 motivos.append(f"{prov_nome}: indisponível ({e})")
                 continue
             try:
-                existe = voz in prov.vozes()
+                lista = prov.vozes()
             except Exception as e:
                 motivos.append(f"{prov_nome}: não consegui listar as vozes ({type(e).__name__}: {str(e)[:120]})")
                 sem_rede = sem_rede or (prov, voz)
                 continue
-            if not existe:
-                motivos.append(f"{prov_nome}: a voz pedida ({voz}) não está na lista do provedor")
-                continue
+            if voz not in lista:
+                # A lista publicada do edge não traz algumas vozes que o serviço aceita (a Thalita Multilingual
+                # é uma). Teste com o NOME EXATO: o serviço recusa nome que não existe, então áudio de volta
+                # confirma essa voz. Não deu: só a mesma Thalita sem 'Multilingual', se estiver na lista.
+                if prov_nome != "windows" and self._sondar(prov, voz):
+                    self._registrar(f"{prov_nome}: {voz} não está na lista publicada, mas respondeu pelo nome exato")
+                else:
+                    irma = voz.replace("MultilingualNeural", "Neural")
+                    lingua = "-".join(voz.split("-")[:2])
+                    vistas = sorted(v for v in lista if v and v.startswith(lingua) and not voz_proibida(v))
+                    motivos.append(f"{prov_nome}: a voz pedida ({voz}) não está na lista nem respondeu; "
+                                   f"vozes {lingua} na lista (sem as proibidas): {', '.join(vistas) or 'nenhuma'}")
+                    if irma != voz and irma in lista and not voz_proibida(irma):
+                        self._registrar(f"usando {irma}, a mesma voz sem 'Multilingual' (a pedida não respondeu)")
+                        voz = irma
+                    else:
+                        continue
             self.provedor, self.neural, self.so_cache = prov, voz, False
             self.aviso = None if (prov_nome, voz) == self.opcoes[0] else \
                 f"Voz principal indisponível; usando o reserva autorizado ({prov_nome})."
@@ -1226,6 +1240,22 @@ class Voz:
         self._registrar("voz recusada, nenhuma voz autorizada disponível: " + "; ".join(motivos))
         self._validada.set()
         return False
+
+    def _sondar(self, prov, voz):
+        """Gera uma frase curtinha com o nome exato da voz. True = o serviço tem essa voz."""
+        arq = os.path.join(self.cache, f"sonda_{os.getpid()}.mp3")
+        try:
+            os.makedirs(self.cache, exist_ok=True)
+            prov.sintetizar("Oi.", voz, self.vel_neural, self.tom, arq, timeout=12)
+            return self._mp3_ok(arq)
+        except Exception as e:
+            self._registrar(f"teste da voz {voz} pelo nome exato falhou ({type(e).__name__}: {str(e)[:100]})")
+            return False
+        finally:
+            try:
+                os.remove(arq)
+            except OSError:
+                pass
 
     # trocas que valem pra qualquer voz (siglas que ela soletraria esquisito)
     TROCAS = [(r"\bKDA\b", "K D A"), (r"(\d+)x\b", r"\1 vezes"), (r"\bCC\b", "controle"), (r"\bR\b", "ultimate")]
