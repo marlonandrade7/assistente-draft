@@ -1258,15 +1258,18 @@ class Voz:
                 pass
 
     # trocas que valem pra qualquer voz (siglas que ela soletraria esquisito)
-    TROCAS = [(r"\bKDA\b", "K D A"), (r"(\d+)x\b", r"\1 vezes"), (r"\bCC\b", "controle"), (r"\bR\b", "ultimate")]
+    TROCAS = [(r"\bKDA\b", "K D A"), (r"(\d+)x\b", r"\1 vezes"), (r"\bCC\b", "controle"), (r"\bR\b", "ultimate"),
+              # letras de habilidade: "o seu E", "gastar E" (a voz lia como a conjunção "e"); W = dáblio
+              (r"(?<=[a-zà-ú,] )E\b(?![''-])", "É"), (r"\bW\b", "dáblio")]
     # só pras vozes que NÃO são multilíngues (elas leem inglês com sotaque de português)
     TROCAS_PT = [(r"\bADCs?\b", "atirador"), (r"\bCS\b", "farm"), (r"\bAP\b", "dano mágico"),
                  (r"\bAD\b", "dano físico")]
     # nomes do jeito que a gente fala no Brasil (o regras.json -> "pronuncia" pode completar ou corrigir)
     NOMES = {"Draven": "Dréiven", "Lucian": "Lúcian", "Caitlyn": "Kêitlin", "Jinx": "Djinx", "Kai'Sa": "Kaísa",
              "Kog'Maw": "Kóg Máu", "Ezreal": "Ézreal", "Jhin": "Djin", "Vayne": "Vêin", "Ashe": "Éch",
-             "Aphelios": "Afélios", "Sivir": "Sivír", "Senna": "Séna", "Smolder": "Smôlder", "Twitch": "Tuítch",
+             "Aphelios": "Afélios", "Sivir": "Sivír", "Senna": "Séna", "Twitch": "Tuítch",
              "Xayah": "Zaiá", "Zeri": "Zéri", "Ziggs": "Zigs", "Nilah": "Naila", "Miss Fortune": "Miss Fórtiun",
+             "Smolder": "Ismôlder",
              "Varus": "Várus", "Thresh": "Tréch", "Leona": "Leôna", "Nautilus": "Náutilus", "Blitzcrank": "Blítscrank",
              "Malphite": "Malfáite", "Sejuani": "Sejuâni", "Lux": "Lâks", "Braum": "Bráum", "Xerath": "Zérath",
              "Ornn": "Órn", "Aatrox": "Êitrox", "Pyke": "Páik", "Yuumi": "Iúmi", "Yasuo": "Iasuô", "Yone": "Iônê",
@@ -1279,7 +1282,11 @@ class Voz:
     TERMOS_MULTI = {"engage": "enguêidji", "backline": "béklain", "frontline": "frântlain",
                     "teamfight": "tímfait", "hipercarry": "ráiper quéri", "hypercarry": "ráiper quéri",
                     "peel": "píl", "scaling": "squêilin", "burst": "bârst", "roam": "rôum", "gank": "guênk",
-                    "kite": "cáit", "trinket": "trínket", "flash": "fléch", "split": "split"}
+                    "kite": "cáit", "trinket": "trínket", "flash": "fléxi", "split": "split",
+                    "Smolder": "Ismôlder"}
+    # termos em inglês escritos como se fala, pras vozes NÃO multilíngues (a Thalita sem 'Multilingual')
+    TERMOS_PT = {"lane": "lêin", "wave": "uêiv", "poke": "pôuk", "all-in": "ól ín", "tank": "tênk", "ult": "últ",
+                 "farm": "fárm", "split push": "split púch", "carry": "quéri", "snowball": "isnôubol"}
     # frases de teste (testar_pronuncia.bat): cada termo dentro de uma frase como as que a assistente fala
     TESTE = ["Baniram engage, dá pra jogar agressivo", "A backline deles deve ser frágil",
              "Ninguém de frontline ainda", "Seu time tem engage pra você seguir", "Cuidado com o all-in deles",
@@ -1297,7 +1304,8 @@ class Voz:
         """Ajusta o texto pra voz. A multilíngue já fala inglês direito: só troca siglas.
         As outras recebem os nomes escritos do jeito que se fala (Draven -> Dréiven)."""
         multi = "Multilingual" in (self.neural or self.opcoes[0][1])
-        nomes = dict(self.TERMOS_MULTI, **self.extra_multi) if multi else dict(self.NOMES, **self.extra)
+        nomes = dict(self.TERMOS_MULTI, **self.extra_multi) if multi else \
+            dict(self.TERMOS_MULTI, **self.TERMOS_PT, **self.NOMES, **self.extra)
         for nome in sorted(nomes, key=len, reverse=True):
             texto = re.sub(r"(?<![\w'])" + re.escape(nome) + r"(?![\w'])", nomes[nome], texto,
                            flags=re.IGNORECASE if nome.islower() else 0)
