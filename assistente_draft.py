@@ -796,12 +796,14 @@ class Analise:
             # campeão em hover (seu blind/planejamento): o ban protege ele
             hover = self.info(e["eu"]["id"]) if e["eu"] and e["eu"].get("id") else None
             para = hover["chave"] if hover and hover["chave"] in self.match else None
+            if not para and self.escolha_tela in self.match:   # sem hover: vale o campeão clicado na tela
+                para = self.escolha_tela
             # nunca sugere banir quem o seu time deixou em hover
             ja = {i["chave"] for i in bans} | {i["chave"] for i in ali_inf}
             sug = self.sugerir_ban(ja, para=para)
             if sug:
                 nomes = [self.match_nome(k) for k, m in sug]
-                titulo = (f"Ban pro seu {self.match_nome(para)} (a escolha é sua)" if para
+                titulo = (f"Ban pro {cm.art(self.match_nome(para), 'seu')} {self.match_nome(para)} (a escolha é sua)" if para
                           else "Sugestão de ban (a escolha é sua)")
                 dica = (["Trocou o hover? O ban muda junto."] if para else
                         ["Deixe seu campeão em hover no começo que eu ajusto o ban pra ele."]
@@ -814,7 +816,8 @@ class Analise:
                         frase = fala_estilo(self.cfg, "ban_para", n=self.falar_nome(para), ban=nomes[0],
                                             o_ban=cm.art(nomes[0]), sua=cm.art(self.falar_nome(para), "seu"))
                     else:
-                        frase = f"Sugestão de ban: {nomes[0]}" + (f", {sug[0][1][0]}" if sug[0][1] else "")
+                        frase = fala_estilo(self.cfg, "ban_cego", ban=nomes[0], o_ban=cm.art(nomes[0])) \
+                                + (f": {sug[0][1][0]}" if sug[0][1] else "")
                     out["falas"].append(("ban", frase, f"{para}-{sug[0][0]}"))
 
         if txt_bans:
@@ -1149,6 +1152,7 @@ FALAS_ESTILO = {
                 "comeco": "Partida começando. Tô de olho, boa sorte!",
                 "ban_para": "Já que você vai de {n}, o melhor ban é {ban}",
                 "duas": "Duas boas: {n1} ou {n2}. Eu iria de {n1}",
+                "ban_cego": "Sugestão de ban: {ban}",
                 "certo": "Isso! {N} é a melhor aqui",
                 "duvida": "Tem certeza? {A} {n} dá, mas {alt} é melhor nesse jogo",
                 "ruim": "Esse jogo não é bom pra {n}. Melhor ir de {alt}"},
@@ -1157,6 +1161,7 @@ FALAS_ESTILO = {
                 "pronta": "Voltei. Vamos caçar?", "comeco": "Começou. Eles nem sabem o que vem aí.",
                 "ban_para": "Bana {o_ban} {ban}, querido. Pegue {sua} {n} e me mostre do que você é capaz",
                 "duas": "Hmm... {n1} ou {n2}? Eu iria de {n1}",
+                "ban_cego": "Bana {o_ban} {ban}, querido",
                 "certo": "Hmm, boa escolha, querido. {N} é a melhor aqui",
                 "duvida": "Hmm... tem certeza? {A} {n} dá, mas {alt} é melhor nesse jogo",
                 "ruim": "Hmm... esse jogo não é bom pra {n}. Era melhor ir de {alt}"},
