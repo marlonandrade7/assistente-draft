@@ -3,7 +3,11 @@ ASSISTENTE DE DRAFT - ADC (bot lane)
 
 O QUE ELE FAZ
 - Na tela de seleção de campeões, lê os picks e bans (só campeões, nunca nomes de jogadores).
-- Sugere o melhor ADC pro jogo (top 3 com o motivo) e fala em voz: "Jogo perfeito pra Michelle, seu time tá muito AD".
+- TELA INTERATIVA: mostra as 2 melhores opções do seu pool (só 1 quando ela é claramente a melhor), cada uma com
+  o porquê em uma frase. Clique numa (ou deixe em hover no client, que vale mais) e a voz reage: se for a melhor,
+  "Boa escolha, querido, a Vayne é a melhor aqui"; se der mas tiver melhor, "Hmm... tem certeza? O Twitch dá, mas
+  Vayne é melhor nesse jogo"; se o jogo for ruim pra ele, "Hmm... esse jogo não é bom pra Caitlyn. Era melhor ir de
+  Vayne". Vale também pra campeão fora do pool (ela diz se compensa).
   Leva em conta o SEU suporte (mesmo só no hover): cada ADC tem no regras.json a lista de suportes que combinam
   ("combina muito com Lulu"), e o suporte deles também pesa (engage/gancho pune ADC imóvel; poke favorece alcance).
   PRIORIDADE (config.json -> "prioridade"): "meta" (padrão) pesa forte o tier de cada ADC no patch atual

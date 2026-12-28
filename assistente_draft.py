@@ -327,6 +327,7 @@ class Analise:
                         for k, v in (cfg.get("matchups_pessoais") or {}).items()}
         self.ban_por = {norm(k): norm(v) for k, v in (cfg.get("ban_por_campeao") or {}).items()}
         self.elo_baixo = norm(cfg.get("elo", "")) in ("ferro", "bronze", "prata", "ouro")
+        self.escolha_tela = None   # campeão clicado na tela do assistente (vale quando não tem hover no client)
         self.apelidos = {norm(k): v for k, v in cfg.get("apelidos", {}).items()}
         self.recorde = {}
         self.atualizar_recorde()
@@ -500,11 +501,12 @@ class Analise:
     GANCHO = {"blitzcrank", "thresh", "pyke", "nautilus", "leona", "rell", "alistar", "rakan", "maokai", "braum"}
     POKE_SUP = {"lux", "xerath", "zyra", "brand", "velkoz", "seraphine", "karma", "hwei", "neeko", "swain"}
 
-    def pontuar(self, ali, ini, adcs_inimigos, planos, indisponiveis, meu_sup=None, ini_inf=()):
+    def pontuar(self, ali, ini, adcs_inimigos, planos, indisponiveis, meu_sup=None, ini_inf=(), extra=()):
+        """Pontua o pool (e 'extra': um campeão que você escolheu fora do pool, pra dizer se vale)."""
         res = []
         gancho = [i["nome"] for i in ini_inf if i["chave"] in self.GANCHO]
         poke_sup = [i["nome"] for i in ini_inf if i["chave"] in self.POKE_SUP]
-        for chave in self.pool:
+        for chave in self.pool + [x for x in extra if x not in self.pool]:
             if chave in indisponiveis or chave not in self.perfis:
                 continue
             p = self.perfis[chave]
@@ -828,86 +830,96 @@ class Analise:
         if meu_sup:
             out["secoes"].append(("Seu suporte", [f"{meu_sup['nome']}" + (" (ainda escolhendo)" if e["sup"]["intencao"] else "")
                                                   + " — as sugestões já levam em conta."]))
-        # sugestão de pick (até travar)
+        # sugestão de pick (até travar): 1 ou 2 opções na tela, clicáveis; a voz reage à sua escolha
         if not e["travado"]:
-            ranking = self.pontuar(ali, ini, adcs_ini, planos, indisp, meu_sup, ini_inf)
-            if ranking:
+            # sua escolha: o hover no client vale; sem hover, vale o clique na tela do assistente
+            escolha = minha if minha and minha["chave"] in self.perfis else None
+            if not escolha and self.escolha_tela in self.perfis:
+                escolha = {"chave": self.escolha_tela, "nome": self.perfis[self.escolha_tela]["nome"]}
+            extra = [escolha["chave"]] if escolha else []
+            ranking = self.pontuar(ali, ini, adcs_ini, planos, indisp, meu_sup, ini_inf, extra=extra)
+            no_pool = [r for r in ranking if r[1] in self.pool]
+            if no_pool:
                 # a voz fica nos seus favoritos; só sugere outro se ele for MUITO melhor nesse jogo
-                fav = None if self.por_meta else next((r for r in ranking if r[1] in self.favs), None)
-                melhor = ranking[0]
+                fav = None if self.por_meta else next((r for r in no_pool if r[1] in self.favs), None)
+                melhor = no_pool[0]
                 fav_perde = fav and any("perde a lane" in c or "pior matchup" in c for c in fav[3])
                 if fav and melhor[1] not in self.favs and melhor[0] - fav[0] < (1 if fav_perde else 3):
                     melhor = fav
-                # o painel começa pelo MESMO pick que a voz fala
-                lista = [melhor] + [r for r in ranking if r is not melhor][:2]
+                vice = next((r for r in no_pool if r is not melhor), None)
+                # duas opções; se uma é claramente a melhor (3+ pontos de folga), mostra só ela
+                unica = not vice or melhor[0] - vice[0] >= 3
+                opcoes = [melhor] if unica else [melhor, vice]
                 linhas = []
-                for pts, chave, pros, contras in lista:
-                    motivo = "; ".join(pros) if pros else "encaixa bem no geral"
-                    if contras:
-                        motivo += " (atenção: " + "; ".join(contras) + ")"
-                    linhas.append(f"{self.nome(chave)} — {motivo}")
-                pq = self.porque(melhor)
-                if pq:  # 1 frase: por que o primeiro funciona contra essa comp (pra você confiar ou vetar)
-                    linhas.insert(1, f"   Por quê: {pq[0].upper() + pq[1:]}.")
-                titulo = "Melhores picks agora"
+                for r in opcoes:
+                    pq = self.porque(r) or "encaixa bem no geral"
+                    linhas.append(f"{self.nome(r[1])} — {pq[0].upper() + pq[1:]}."
+                                  + (f" (atenção: {'; '.join(r[3])})" if r[3] else ""))
+                titulo = ("Sua escolha" if unica else "Suas opções") + " — clique pra escolher"
                 if adcs_ini:
                     titulo += " (contra " + ", ".join(i["nome"] for i in adcs_ini) + ")"
-                else:
-                    titulo += " (ADC deles ainda não apareceu)"
                 out["secoes"].append((titulo, linhas))
+                out["opcoes"] = [r[1] for r in opcoes]
                 top_pts, top, pros, _ = melhor
                 out["sugerido"] = top
-                if fav and fav not in lista:
-                    linhas.append(f"{self.nome(fav[1])} (seu favorito) — " + ("; ".join(fav[2]) or "encaixa bem")
-                                  + (" (atenção: " + "; ".join(fav[3]) + ")" if fav[3] else ""))
-                outros = [r[0] for r in ranking if r[1] != top]
-                segundo = outros[0] if outros else -99
                 if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
-                    # tom de coach: confiante, uma frase só com o porquê do jogo (não "tier S no patch")
                     pq = self.porque(melhor)
-                    forte = (not self.por_meta and top not in self.favs) or top_pts - segundo >= 3
-                    frase = fala_estilo(self.cfg, "pick_forte" if forte else "pick", n=self.falar_nome(top))
-                    if pq:
-                        frase += ": " + pq
-                    out["falas"].append(("pick", frase, top))
-            # seu hover (blind/planejamento ou na sua vez): confirma se encaixa, ou manda trocar NA HORA
-            if ranking and minha and minha["chave"] in self.perfis:
-                meu = next((r for r in ranking if r[1] == minha["chave"]), None)
-                alt = next((r for r in ranking if r[1] != minha["chave"]), None)
-                nome_h = self.falar_nome(minha["chave"])
-                frase, ident, linhas_h = None, None, []
-
-                def razao(r):  # pra voz: o motivo do JOGO vale mais que "tier S no patch"
-                    return self.porque(r, 1)
-                if meu is None and alt:  # banido ou pego por alguém
-                    frase = f"{nome_h} não tá mais disponível. Melhor agora: {self.falar_nome(alt[1])}" \
-                            + (f", {razao(alt)}" if alt[2] else "")
-                    ident = f"indisp-{minha['chave']}-{alt[1]}"
-                    linhas_h.append(f"{minha['nome']} foi banido ou escolhido: vá de {self.nome(alt[1])}.")
-                elif meu and alt:
-                    perde = [c for c in meu[3] if c.startswith("perde a lane") or "pior matchup" in c]
-                    gap = alt[0] - meu[0]
-                    if perde or gap >= 4:
-                        problema = perde[0] if perde else (meu[3][0] if meu[3] else "outro encaixa bem melhor")
-                        frase = (fala_estilo(self.cfg, "troca", a=cm.art(nome_h), n=nome_h)
-                                 + f" {problema[0].upper() + problema[1:]}. "
-                                 + fala_estilo(self.cfg, "vai_de", n=self.falar_nome(alt[1]))
-                                 + (f": {razao(alt)}" if alt[2] else ""))
-                        ident = f"troca-{minha['chave']}-{alt[1]}-{problema}"
-                        linhas_h.append(f"⚠ Troque {cm.art(minha['nome'])} {minha['nome']}: {problema}. Melhor: {self.nome(alt[1])}"
-                                        + (f" ({'; '.join(alt[2])})" if alt[2] else "") + ".")
+                    if unica:   # tom de coach: confiante, uma frase só com o porquê do jogo
+                        frase = fala_estilo(self.cfg, "pick_forte", n=self.falar_nome(top)) + (f": {pq}" if pq else "")
                     else:
-                        motivo = razao(meu) or "encaixa bem"
-                        frase = fala_estilo(self.cfg, "ok", a=cm.art(nome_h), n=nome_h) + f": {motivo}"
-                        ident = f"ok-{minha['chave']}"
-                        linhas_h.append(f"✓ {minha['nome']} encaixa: " + ("; ".join(meu[2]) or "sem problema no draft")
-                                        + (f" (atenção: {'; '.join(meu[3])})" if meu[3] else "") + ".")
-                if linhas_h:
-                    out["secoes"].insert(0, (f"Seu pick: {minha['nome']}", linhas_h))
-                if frase:
-                    # com hover, a voz fala do SEU campeão em vez de empurrar outro sem motivo
-                    out["falas"] = [f for f in out["falas"] if f[0] != "pick"]
-                    out["falas"].append(("pick", frase, ident))
+                        frase = fala_estilo(self.cfg, "duas", n1=self.falar_nome(top), n2=self.falar_nome(vice[1])) \
+                                + (f": {pq}" if pq else "")
+                    out["falas"].append(("pick", frase, "-".join(out["opcoes"])))
+
+                # sua escolha (hover ou clique): é a melhor? tem certeza? esse jogo não é pra ele?
+                if escolha:
+                    meu = next((r for r in ranking if r[1] == escolha["chave"]), None)
+                    nome_h = self.falar_nome(escolha["chave"])
+                    a_h = cm.art(nome_h)
+                    rec = melhor if melhor[1] != escolha["chave"] else None
+                    frase, ident, linhas_h = None, None, []
+                    if meu is None:   # banido ou pego por alguém
+                        frase = f"{nome_h} não tá mais disponível. " + fala_estilo(self.cfg, "vai_de", n=self.falar_nome(top)) \
+                                + (f": {self.porque(melhor, 1)}" if melhor[2] else "")
+                        ident = f"indisp-{escolha['chave']}-{top}"
+                        linhas_h.append(f"{escolha['nome']} foi banido ou escolhido: vá de {self.nome(top)}.")
+                    elif not rec:      # escolheu a melhor
+                        frase = fala_estilo(self.cfg, "certo", a=a_h, n=nome_h) \
+                                + (f": {self.porque(meu, 1)}" if meu[2] else "")
+                        ident = f"certo-{escolha['chave']}"
+                        linhas_h.append(f"✓ {escolha['nome']} é a melhor escolha desse jogo. Pode travar.")
+                    else:
+                        perde = [c for c in meu[3] if c.startswith("perde a lane") or "pior matchup" in c]
+                        gap = rec[0] - meu[0]
+                        motivo_rec = self.porque(rec, 1)
+                        if perde or gap >= 4 or escolha["chave"] not in self.pool:
+                            problema = perde[0] if perde else (meu[3][0] if meu[3] else
+                                                               "tá fora da sua ranked" if escolha["chave"] not in self.pool
+                                                               else "outro encaixa bem melhor")
+                            frase = fala_estilo(self.cfg, "ruim", a=a_h, n=nome_h, alt=self.falar_nome(top)) \
+                                + (f": {motivo_rec}" if motivo_rec else "")
+                            ident = f"ruim-{escolha['chave']}-{top}"
+                            linhas_h.append(f"⚠ Esse jogo não é bom pra {escolha['nome']} ({problema}). "
+                                            f"Melhor: {self.nome(top)}" + (f" — {motivo_rec}" if motivo_rec else "") + ".")
+                        elif gap >= 1:
+                            frase = fala_estilo(self.cfg, "duvida", a=a_h, n=nome_h, alt=self.falar_nome(top)) \
+                                + (f": {motivo_rec}" if motivo_rec else "")
+                            ident = f"duvida-{escolha['chave']}-{top}"
+                            linhas_h.append(f"? {escolha['nome']} dá, mas {self.nome(top)} é melhor"
+                                            + (f" ({motivo_rec})" if motivo_rec else "") + ". Tem certeza?")
+                        else:          # praticamente empatado com a melhor
+                            frase = fala_estilo(self.cfg, "ok", a=a_h, n=nome_h) \
+                                + (f": {self.porque(meu, 1)}" if meu[2] else "")
+                            ident = f"ok-{escolha['chave']}"
+                            linhas_h.append(f"✓ {escolha['nome']} tá tão bom quanto {self.nome(top)}. Pode travar.")
+                    out["escolhido"] = escolha["chave"]
+                    out["secoes"].insert(0, (f"Sua escolha: {escolha['nome']}", linhas_h))
+                    if frase:
+                        # com escolha, a voz fala do SEU campeão em vez de repetir as opções
+                        out["falas"] = [f for f in out["falas"] if f[0] != "pick"]
+                        out["falas"].append(("pick", frase, ident))
+        else:
+            self.escolha_tela = None   # travou: o clique da tela não vale mais
 
         # composição inimiga
         if ini_inf:
@@ -1135,11 +1147,19 @@ FALAS_ESTILO = {
     "animada": {"pick": "Bora de {n}", "pick_forte": "Confia, esse jogo é de {n}", "ok": "Pode travar {a} {n}",
                 "troca": "Opa, troca {a} {n}!", "vai_de": "Vai de {n}", "pronta": "Assistente pronta, bora jogar",
                 "comeco": "Partida começando. Tô de olho, boa sorte!",
-                "ban_para": "Já que você vai de {n}, o melhor ban é {ban}"},
+                "ban_para": "Já que você vai de {n}, o melhor ban é {ban}",
+                "duas": "Duas boas: {n1} ou {n2}. Eu iria de {n1}",
+                "certo": "Isso! {N} é a melhor aqui",
+                "duvida": "Tem certeza? {A} {n} dá, mas {alt} é melhor nesse jogo",
+                "ruim": "Esse jogo não é bom pra {n}. Melhor ir de {alt}"},
     "evelynn": {"pick": "Hmm... hoje eu quero {n}", "pick_forte": "Esse jogo tem cheiro de presa fácil. Vai de {n}",
                 "ok": "Pode travar {a} {n}, querido", "troca": "Ah, não... larga {a} {n}.", "vai_de": "Vem de {n}",
                 "pronta": "Voltei. Vamos caçar?", "comeco": "Começou. Eles nem sabem o que vem aí.",
-                "ban_para": "Bana {o_ban} {ban}, querido. Pegue {sua} {n} e me mostre do que você é capaz"},
+                "ban_para": "Bana {o_ban} {ban}, querido. Pegue {sua} {n} e me mostre do que você é capaz",
+                "duas": "Hmm... {n1} ou {n2}? Eu iria de {n1}",
+                "certo": "Hmm, boa escolha, querido. {N} é a melhor aqui",
+                "duvida": "Hmm... tem certeza? {A} {n} dá, mas {alt} é melhor nesse jogo",
+                "ruim": "Hmm... esse jogo não é bom pra {n}. Era melhor ir de {alt}"},
 }
 
 
@@ -1165,6 +1185,9 @@ FALAS_HUMOR = {
 
 def fala_estilo(cfg, tipo, **kw):
     est = FALAS_ESTILO.get(str((cfg or {}).get("voz_estilo", "animada")).lower(), FALAS_ESTILO["animada"])
+    if "a" in kw and "n" in kw:   # "{A} {n}" / "{N}": começo de frase
+        kw.setdefault("A", kw["a"][:1].upper() + kw["a"][1:])
+        kw.setdefault("N", f"{kw['A']} {kw['n']}")
     return est[tipo].format(**kw)
 # vozes que o usuário bloqueou: guardadas só como hash do nome da pessoa da voz, pra o nome não aparecer
 # no código, na janela nem no log. Vale pra qualquer provedor (edge, Azure, Windows).
@@ -1961,6 +1984,8 @@ class Janela:
         self.pedido_historico = threading.Event()        # botão "Analisar agora" -> trabalhador
         self.pedido_det = queue.Queue()                   # botão "Análise detalhada" -> trabalhador (id da partida)
         self.nome_campeao = lambda chave: chave           # 'kogmaw' -> "Kog'Maw" (o main troca)
+        self.clicado = None                               # opção de pick clicada na tela
+        self.pedido_escolha = queue.Queue()               # clique numa opção -> trabalhador
         self.trocar_aba("Agora")
 
     # --- abas
@@ -2177,6 +2202,8 @@ class Janela:
     def mostrar(self, fase, secoes):
         """Conteúdo novo da aba Agora (vem do trabalhador). Nas outras abas só guarda."""
         self.agora = (fase, secoes)
+        if not any(" — clique pra escolher" in t for t, _ in secoes):
+            self.clicado = None   # saiu da escolha (travou ou a seleção acabou)
         if self.aba == "Agora":
             self._desenhar(fase, secoes)
 
@@ -2193,11 +2220,37 @@ class Janela:
         self.fase.config(text=fase)
         self.txt.config(state="normal")
         self.txt.delete("1.0", "end")
+        for b in getattr(self, "botoes_opcao", []):   # botões do desenho anterior
+            try:
+                b.destroy()
+            except Exception:
+                pass
+        self.botoes_opcao = []
         for titulo, linhas in secoes:
             self.txt.insert("end", titulo + "\n", "h")
+            if " — clique pra escolher" in titulo and self.aba == "Agora":
+                for l in linhas:   # opções de pick viram botões: clicar = escolher (a voz reage)
+                    nome = str(l).split(" — ")[0].split(" (")[0]
+                    chave = norm(nome)
+                    marcado = chave == self.clicado
+                    b = self.tk.Button(self.txt, text=str(l), command=lambda c=chave: self.escolher(c), bd=0,
+                                       anchor="w", justify="left", wraplength=340, padx=6, pady=3,
+                                       font=("Segoe UI", 9, "bold" if marcado else "normal"), cursor="hand2",
+                                       bg="#3a2f12" if marcado else "#1f2836", fg="#e8c96b" if marcado else "#dfe6ee",
+                                       activebackground="#34425a", activeforeground="#e8c96b")
+                    self.botoes_opcao.append(b)
+                    self.txt.window_create("end", window=b, padx=2, pady=2)
+                    self.txt.insert("end", "\n")
+                continue
             for l in linhas:
                 self.txt.insert("end", "• " + str(l) + "\n")
         self.txt.config(state="disabled")
+
+    def escolher(self, chave):
+        """Clique numa opção da tela: vale como escolha até você deixar um campeão em hover no client."""
+        self.clicado = chave
+        self.pedido_escolha.put(chave)
+        self._desenhar(*self.exibido)
 
 
 # ---------------------------------------------------------------- laço principal
@@ -2308,8 +2361,12 @@ def trabalhador(args, cfg, regras, saida, voz):
             fase = fonte.fase()
             if fase != "ChampSelect":
                 analise.aram = None   # a próxima seleção confere o modo de novo
+                analise.escolha_tela = None
             if fase == "ChampSelect":
                 voz.humor = "coach"   # draft: coach direta
+                fila_esc = getattr(args, "escolha", None)
+                while fila_esc is not None and not fila_esc.empty():
+                    analise.escolha_tela = fila_esc.get_nowait()
                 relatorio, pendente = None, None
                 s = fonte.sessao()
                 if s:
@@ -2560,6 +2617,7 @@ def main():
     args.pedido_hist = threading.Event()  # aba Histórico -> "Analisar agora"
     args.pedido_det = queue.Queue()       # aba Partidas -> "Análise detalhada" (id da partida)
     args.det_prontos = queue.Queue()      # trabalhador -> janela (arquivo pronto)
+    args.escolha = queue.Queue()          # aba Agora -> clique numa opção de pick
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
 
     if args.sem_janela:
@@ -2578,6 +2636,7 @@ def main():
         jan = Janela(voz)
         jan.pedido_historico = args.pedido_hist
         jan.pedido_det = args.pedido_det
+        jan.pedido_escolha = args.escolha
         nomes_champ = {norm(k): k for k in (regras.get("perfis") or {})}
         jan.nome_campeao = lambda chave: nomes_champ.get(chave, str(chave).title())
         ultimo = [None]
