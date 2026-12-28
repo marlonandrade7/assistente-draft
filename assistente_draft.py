@@ -102,8 +102,55 @@ def atualizar_codigo(cfg):
 
 
 # ---------------------------------------------------------------- regras / config
+# Ajustes de config que chegam junto com a atualização do programa (o config.json não se atualiza sozinho).
+# Cada um roda UMA vez (marca "config_versao") e guarda uma cópia do config antigo em backup_codigo/.
+MIGRACOES_CONFIG = [
+    (2, "pool do Marlon primeiro (dez/2026): só os campeões que rendem na sua mão, com o seu win rate do OP.GG", {
+        "pool": ["Caitlyn", "Vayne", "Twitch", "Kai'Sa", "Ashe"],
+        "fora_da_ranked": ["Jinx", "Xayah", "Aphelios", "Ezreal"],
+        "favoritos": ["Caitlyn"],
+        "prioridade": "pool",
+        "elo": "prata",
+        "suporte_confiavel": False,
+        # seu win rate de verdade (OP.GG ICARNAGEI#Mrlo, dez/2026): [vitórias, derrotas]
+        "taxas_opgg": {"Caitlyn": [44, 38], "Vayne": [13, 5], "Twitch": [8, 5], "Kai'Sa": [9, 9],
+                       "Jinx": [11, 21]},
+        # o que você sabe da sua mão e a tabela geral não sabe: vale mais que o regras.json
+        "matchups_pessoais": {"Caitlyn": {"perde": ["Jhin", "Ezreal", "Samira"]},
+                              "Vayne": {"bom_contra": ["Jhin", "Ezreal", "Samira"]},
+                              "Twitch": {"bom_contra": ["Jhin", "Ezreal", "Samira"]}},
+        "ban_por_campeao": {"Caitlyn": "Jhin"},
+    }),
+    (3, "voz feminina estilo Evelynn (a mesma voz, mais grave e provocante; \"voz_estilo\": \"animada\" volta)", {
+        "voz_estilo": "evelynn",
+    }),
+]
+
+
+def migrar_config(cfg):
+    versao = cfg.get("config_versao", 1)
+    feitas = [(v, txt, novo) for v, txt, novo in MIGRACOES_CONFIG if v > versao]
+    if not feitas:
+        return cfg
+    try:
+        backup = os.path.join(PASTA, "backup_codigo")
+        os.makedirs(backup, exist_ok=True)
+        shutil.copy2(os.path.join(PASTA, "config.json"),
+                     os.path.join(backup, time.strftime("config_%Y-%m-%d_%H%M%S.json")))
+        for v, txt, novo in feitas:
+            cfg.update(novo)
+            cfg["config_versao"] = v
+            print("Config ajustado:", txt)
+        with open(os.path.join(PASTA, "config.json.novo"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=1)
+        os.replace(os.path.join(PASTA, "config.json.novo"), os.path.join(PASTA, "config.json"))
+    except Exception as e:  # não conseguiu gravar: usa o ajuste só nesta sessão
+        print("Não consegui gravar o config ajustado (vale só nesta sessão):", e)
+    return cfg
+
+
 def carregar_config():
-    cfg = carregar_json("config.json")
+    cfg = migrar_config(carregar_json("config.json"))
     url = (cfg.get("url_regras") or "").strip()
     if url:  # atualização opcional das regras a partir de um link (ex.: GitHub raw)
         try:
@@ -269,14 +316,25 @@ class Analise:
         self.match = {norm(k): {"ganha": {norm(x) for x in v["ganha"]},
                                 "perde": {norm(x) for x in v["perde"]}}
                       for k, v in regras["matchups"].items()}
-        self.pool = [norm(x) for x in cfg.get("pool", [])] or list(self.perfis)
+        # pool da ranked: só o que você joga. "fora_da_ranked" fica de fora até você colocar de volta no pool.
+        fora = {norm(x) for x in cfg.get("fora_da_ranked", [])}
+        self.pool = [norm(x) for x in cfg.get("pool", []) if norm(x) not in fora] or list(self.perfis)
+        self.pool_conforto = set(self.pool) | fora   # no ARAM, tudo que você já sabe jogar conta
         self.favs = {norm(x) for x in cfg.get("favoritos", [])}
+        # sua mão: win rate do OP.GG (soma com o histórico local quando ele tiver mais jogos), matchups e bans seus
+        self.taxas_opgg = {norm(k): tuple(v) for k, v in (cfg.get("taxas_opgg") or {}).items()}
+        self.pessoal = {norm(k): {t: {norm(x) for x in v.get(t, [])} for t in ("perde", "bom_contra")}
+                        for k, v in (cfg.get("matchups_pessoais") or {}).items()}
+        self.ban_por = {norm(k): norm(v) for k, v in (cfg.get("ban_por_campeao") or {}).items()}
+        self.elo_baixo = norm(cfg.get("elo", "")) in ("ferro", "bronze", "prata", "ouro")
         self.apelidos = {norm(k): v for k, v in cfg.get("apelidos", {}).items()}
         self.recorde = {}
         self.atualizar_recorde()
         # meta do patch (regras.json -> "meta") e como pesar favoritos e suporte (config.json)
         self.meta = {norm(k): v for k, v in (regras.get("meta") or {}).items() if not k.startswith("_")}
-        self.por_meta = cfg.get("prioridade", "meta") == "meta"
+        # "meta": tier do patch pesa 2 por nível; "pool": sua mão primeiro, o tier só desempata (0,5 por nível)
+        self.prioridade = cfg.get("prioridade", "meta")
+        self.por_meta = self.prioridade == "meta"
         self.sup_confiavel = cfg.get("suporte_confiavel", True)
         sin = regras.get("sinergias") or {}
         self.sinergias = [{"lado": lado, "adcs": {norm(a) for a in r["adcs"]}, "com": {norm(c) for c in r["com"]},
@@ -300,6 +358,19 @@ class Analise:
                 par = (h.get("campeao"), h["oponente"])
                 v, d = self.contra_com.get(par, (0, 0))
                 self.contra_com[par] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
+
+    @staticmethod
+    def porque(r, n=2):
+        """Uma frase curta com o porquê do pick: motivos do JOGO (comp, lane, sua mão) antes de 'tier no patch'."""
+        jogo = [p for p in r[2] if not p.startswith("tier")]
+        return " e ".join((jogo or r[2])[:n])
+
+    def minha_taxa(self, chave):
+        """(vitórias, derrotas) com o campeão: o OP.GG do config ou as partidas salvas, a que tiver mais jogos."""
+        opgg = self.taxas_opgg.get(chave)
+        local = self.recorde.get(chave)
+        cand = [x for x in (opgg, local) if x and x[0] + x[1] > 0]
+        return max(cand, key=lambda x: x[0] + x[1]) if cand else None
 
     def _nome_base(self, chave):
         if chave in self.perfis:
@@ -450,9 +521,15 @@ class Analise:
             tier = self.meta.get(chave)
             if tier:
                 rotulo = {5: "S", 4: "A", 3: "B", 2: "C", 1: "D"}.get(tier, "?")
-                peso = 2.0 if self.por_meta else 1.0
+                peso = 2.0 if self.por_meta else 0.5 if self.prioridade == "pool" else 1.0
                 add((tier - 3) * peso, f"tier {rotulo} no patch" if tier >= 4 else
                     (f"fraco no patch (tier {rotulo})" if tier <= 2 else None))
+            # elo baixo: o time raramente te protege, então vale campeão que causa dano e se resolve sozinho
+            if self.elo_baixo:
+                if tags & {"duelista", "anti_tanque", "lane_forte", "all_in", "emboscada", "snowball", "dano_misto"}:
+                    add(1, "tem dano pra carregar no seu elo")
+                if tags & {"utilidade", "precisa_peel", "combo_engage", "combo_encantador"}:
+                    add(-1.5, "depende do time pra render")
             # sem confiar no suporte: ADC que se vira sozinho vale mais
             if not self.sup_confiavel:
                 if "autoprotecao" in tags or "seguro" in tags:
@@ -485,9 +562,17 @@ class Analise:
                 if achou:
                     add(regra["pts"], regra["motivo"].format(com=achou["nome"]))
             # matchup de lane
+            pes = self.pessoal.get(chave, {})
             for adv in adcs_inimigos:
                 m = self.match.get(chave, {})
-                if adv["chave"] in m.get("ganha", ()):
+                # o que você sabe da sua mão passa na frente da tabela geral
+                if adv["chave"] in pes.get("perde", ()):
+                    v, d = self.contra_com.get((chave, adv["chave"]), (0, 0))
+                    add(-6, f"é o seu pior matchup, contra {cm.art(adv['nome'])} {adv['nome']}"
+                        + (f" ({v}V {d}D)" if v + d >= 3 else ""))
+                elif adv["chave"] in pes.get("bom_contra", ()):
+                    add(3, f"na sua mão rende contra {cm.art(adv['nome'])} {adv['nome']}")
+                elif adv["chave"] in m.get("ganha", ()):
                     add(2.5, f"ganha a lane {cm.art(adv['nome'], 'do')} {adv['nome']}")
                 elif adv["chave"] in m.get("perde", ()):
                     add(-4, f"perde a lane {cm.art(adv['nome'], 'pro')} {adv['nome']}")
@@ -548,8 +633,18 @@ class Analise:
             if "escala" in planos and "lane_forte" in tags:
                 add(1, "ADC deles deve escalar, pressione cedo")
             # seu histórico com o campeão (precisa de 5+ partidas)
-            reg = self.recorde.get(chave)
-            if reg and reg[0] + reg[1] >= 5:
+            reg = self.minha_taxa(chave)
+            if self.prioridade == "pool" and reg:
+                # sua mão primeiro: win rate puxado pra 50% quando tem poucos jogos (10 jogos de 50% "a mais"),
+                # mais um bônus de conforto por quantidade de jogos
+                v, d = reg
+                ajust = (v + 5) / (v + d + 10)
+                add(max(-3.0, min(3.0, (ajust - 0.5) * 15)) + min(1.5, (v + d) / 40),
+                    f"você tem {round(100 * v / (v + d))}% de vitória de {self.perfis[chave]['nome']} ({v + d} jogos)"
+                    if v + d >= 8 and v / (v + d) >= 0.55 else None)
+                if v + d >= 8 and v / (v + d) <= 0.42:
+                    add(-1, f"seu histórico de {self.perfis[chave]['nome']} tá ruim ({v}V {d}D)")
+            elif reg and reg[0] + reg[1] >= 5:
                 taxa = reg[0] / (reg[0] + reg[1])
                 if taxa >= 0.58:
                     add(1.5, f"você vai bem de {self.perfis[chave]['nome']} ({reg[0]}V {reg[1]}D)")
@@ -559,7 +654,8 @@ class Analise:
             if chave in self.favs and not self.por_meta:
                 bonus = max(self.cfg.get("bonus_favorito", 2.5), 2.5)
                 perde = any(adv["chave"] in self.match.get(chave, {}).get("perde", ()) for adv in adcs_inimigos)
-                add(bonus / 2 if perde else bonus, None)  # favorito não salva matchup perdido
+                pior = any(adv["chave"] in pes.get("perde", ()) for adv in adcs_inimigos)
+                add(0 if pior else bonus / 2 if perde else bonus, None)  # favorito não salva matchup perdido
             motivos.sort(key=lambda m: -abs(m[0]))
             res.append((pts, chave, [t for v, t in motivos if v > 0][:3], [t for v, t in motivos if v < 0][:2]))
         res.sort(key=lambda x: -x[0])
@@ -576,7 +672,7 @@ class Analise:
         # seus picks prováveis, com peso
         foco = {}
         for c in self.pool:
-            v, d = self.recorde.get(c, (0, 0))
+            v, d = self.minha_taxa(c) or (0, 0)
             peso = min(3.0, (v + d) / 2)                        # o quanto você joga ele
             peso += 1.5 if c in self.favs else 0
             peso += 0.5 if self.meta.get(c, 3) >= 4 else 0      # forte no patch: você deve pegar
@@ -588,10 +684,17 @@ class Analise:
         total = sum(foco.values())
         cand = {}
         for c, peso in foco.items():
-            for x in self.match.get(c, {}).get("perde", ()):
+            pes = self.pessoal.get(c, {})
+            perde = (set(self.match.get(c, {}).get("perde", ())) - pes.get("bom_contra", set())) | pes.get("perde", set())
+            for x in perde:
                 cand.setdefault(x, [0.0, []])
-                cand[x][0] += peso
+                cand[x][0] += peso * (1.5 if x in pes.get("perde", ()) else 1)
                 cand[x][1].append(c)
+        # ban padrão de um campeão seu (ex.: Caitlyn -> Jhin): com ele em hover, ou se ele é o seu principal
+        principal = max(foco, key=foco.get) if foco else None
+        padrao = self.ban_por.get(para) if para else self.ban_por.get(principal)
+        if padrao:
+            cand.setdefault(padrao, [0.0, []])
         for x in sempre:
             cand.setdefault(x, [0.0, []])
         notas = []
@@ -624,6 +727,10 @@ class Analise:
             if x in sempre:
                 pts += 5
                 motivos.insert(0, "seu ban preferido")
+            if x == padrao:
+                dono = para or principal
+                pts += 6 if para else 4
+                motivos.insert(0, f"seu ban padrão de {self.match_nome(dono)}")
             notas.append((pts, x, motivos))
         notas.sort(key=lambda n: -n[0])
         return [(x, m) for _, x, m in notas[:3]]
@@ -724,37 +831,43 @@ class Analise:
         if not e["travado"]:
             ranking = self.pontuar(ali, ini, adcs_ini, planos, indisp, meu_sup, ini_inf)
             if ranking:
+                # a voz fica nos seus favoritos; só sugere outro se ele for MUITO melhor nesse jogo
+                fav = None if self.por_meta else next((r for r in ranking if r[1] in self.favs), None)
+                melhor = ranking[0]
+                fav_perde = fav and any("perde a lane" in c or "pior matchup" in c for c in fav[3])
+                if fav and melhor[1] not in self.favs and melhor[0] - fav[0] < (1 if fav_perde else 3):
+                    melhor = fav
+                # o painel começa pelo MESMO pick que a voz fala
+                lista = [melhor] + [r for r in ranking if r is not melhor][:2]
                 linhas = []
-                for pts, chave, pros, contras in ranking[:3]:
+                for pts, chave, pros, contras in lista:
                     motivo = "; ".join(pros) if pros else "encaixa bem no geral"
                     if contras:
                         motivo += " (atenção: " + "; ".join(contras) + ")"
                     linhas.append(f"{self.nome(chave)} — {motivo}")
+                pq = self.porque(melhor)
+                if pq:  # 1 frase: por que o primeiro funciona contra essa comp (pra você confiar ou vetar)
+                    linhas.insert(1, f"   Por quê: {pq[0].upper() + pq[1:]}.")
                 titulo = "Melhores picks agora"
                 if adcs_ini:
                     titulo += " (contra " + ", ".join(i["nome"] for i in adcs_ini) + ")"
                 else:
                     titulo += " (ADC deles ainda não apareceu)"
                 out["secoes"].append((titulo, linhas))
-                # a voz fica nos seus favoritos; só sugere outro se ele for MUITO melhor nesse jogo
-                fav = None if self.por_meta else next((r for r in ranking if r[1] in self.favs), None)
-                melhor = ranking[0]
-                fav_perde = fav and any("perde a lane" in c for c in fav[3])
-                if fav and melhor[1] not in self.favs and melhor[0] - fav[0] < (1 if fav_perde else 3):
-                    melhor = fav
                 top_pts, top, pros, _ = melhor
                 out["sugerido"] = top
-                if fav and fav not in ranking[:3]:
+                if fav and fav not in lista:
                     linhas.append(f"{self.nome(fav[1])} (seu favorito) — " + ("; ".join(fav[2]) or "encaixa bem")
                                   + (" (atenção: " + "; ".join(fav[3]) + ")" if fav[3] else ""))
                 outros = [r[0] for r in ranking if r[1] != top]
                 segundo = outros[0] if outros else -99
                 if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
-                    frase = f"Vai de {self.falar_nome(top)}"
-                    if (not self.por_meta and top not in self.favs) or top_pts - segundo >= 3:
-                        frase = f"Jogo perfeito pra {self.falar_nome(top)}"
-                    if pros:
-                        frase += ", " + pros[0]
+                    # tom de coach: confiante, uma frase só com o porquê do jogo (não "tier S no patch")
+                    pq = self.porque(melhor)
+                    forte = (not self.por_meta and top not in self.favs) or top_pts - segundo >= 3
+                    frase = fala_estilo(self.cfg, "pick_forte" if forte else "pick", n=self.falar_nome(top))
+                    if pq:
+                        frase += ": " + pq
                     out["falas"].append(("pick", frase, top))
             # seu hover (blind/planejamento ou na sua vez): confirma se encaixa, ou manda trocar NA HORA
             if ranking and minha and minha["chave"] in self.perfis:
@@ -764,26 +877,27 @@ class Analise:
                 frase, ident, linhas_h = None, None, []
 
                 def razao(r):  # pra voz: o motivo do JOGO vale mais que "tier S no patch"
-                    jogo = [p for p in r[2] if not p.startswith("tier")]
-                    return (jogo or r[2] or [""])[0]
+                    return self.porque(r, 1)
                 if meu is None and alt:  # banido ou pego por alguém
                     frase = f"{nome_h} não tá mais disponível. Melhor agora: {self.falar_nome(alt[1])}" \
                             + (f", {razao(alt)}" if alt[2] else "")
                     ident = f"indisp-{minha['chave']}-{alt[1]}"
                     linhas_h.append(f"{minha['nome']} foi banido ou escolhido: vá de {self.nome(alt[1])}.")
                 elif meu and alt:
-                    perde = [c for c in meu[3] if c.startswith("perde a lane")]
+                    perde = [c for c in meu[3] if c.startswith("perde a lane") or "pior matchup" in c]
                     gap = alt[0] - meu[0]
                     if perde or gap >= 4:
                         problema = perde[0] if perde else (meu[3][0] if meu[3] else "outro encaixa bem melhor")
-                        frase = (f"Troca {cm.art(nome_h)} {nome_h}! {problema[0].upper() + problema[1:]}. Melhor pra esse jogo: "
-                                 f"{self.falar_nome(alt[1])}" + (f", {razao(alt)}" if alt[2] else ""))
+                        frase = (fala_estilo(self.cfg, "troca", a=cm.art(nome_h), n=nome_h)
+                                 + f" {problema[0].upper() + problema[1:]}. "
+                                 + fala_estilo(self.cfg, "vai_de", n=self.falar_nome(alt[1]))
+                                 + (f": {razao(alt)}" if alt[2] else ""))
                         ident = f"troca-{minha['chave']}-{alt[1]}-{problema}"
                         linhas_h.append(f"⚠ Troque {cm.art(minha['nome'])} {minha['nome']}: {problema}. Melhor: {self.nome(alt[1])}"
                                         + (f" ({'; '.join(alt[2])})" if alt[2] else "") + ".")
                     else:
                         motivo = razao(meu) or "encaixa bem"
-                        frase = f"{cm.art(nome_h, 'Seu')} {nome_h} tá bom pra esse jogo, {motivo}"
+                        frase = fala_estilo(self.cfg, "ok", a=cm.art(nome_h), n=nome_h) + f": {motivo}"
                         ident = f"ok-{minha['chave']}"
                         linhas_h.append(f"✓ {minha['nome']} encaixa: " + ("; ".join(meu[2]) or "sem problema no draft")
                                         + (f" (atenção: {'; '.join(meu[3])})" if meu[3] else "") + ".")
@@ -911,12 +1025,12 @@ class Analise:
             # (força no ARAM + estar no seu pool). Nunca lê nomes de jogador: fala pelo campeão.
             def na_mao(i):
                 n = self.meta_aram.get(i["chave"], 3)
-                return (n - 3) + (1 if i["chave"] in self.pool else 0) + (0.5 if i["chave"] in self.perfis else 0), n
+                return (n - 3) + (1 if i["chave"] in self.pool_conforto else 0) + (0.5 if i["chave"] in self.perfis else 0), n
             meu_v, _ = na_mao(minha)
             trocas = sorted(((na_mao(a), a) for a in ali_inf), key=lambda x: -x[0][0])
             if trocas and trocas[0][0][0] >= meu_v + 1.5:
                 (v_a, n_a), a = trocas[0]
-                motivo = f"tier {NOTA_TXT[n_a]} no ARAM" + (", é do seu pool" if a["chave"] in self.pool else "")
+                motivo = f"tier {NOTA_TXT[n_a]} no ARAM" + (", é do seu pool" if a["chave"] in self.pool_conforto else "")
                 linhas.append(f"Troca com aliado: {cm.art(a['nome'])} {a['nome']} do seu time rende mais na sua mão "
                               f"({motivo}). Peça a troca no chat; ela só aparece se você tiver esse campeão.")
                 out["falas"].append(("aram_aliado", f"Peça a troca {cm.art(a['nome'], 'do')} {a['nome']} no chat, {motivo}",
@@ -1011,6 +1125,24 @@ VOZ_CACHE_MAX_MB = 200          # passou disso, apaga os áudios mais antigos at
 VOZ_CACHE_MAX_DIAS = 60         # áudio sem uso há mais tempo que isso é apagado
 VOZ_FAIXA_VEL = (8, 12)         # temperos seguros da voz animada (%)
 VOZ_FAIXA_TOM = (10, 20)        # (Hz)
+# estilo Evelynn: a MESMA voz autorizada (nunca outra), mais grave e mais lenta, com falas de predadora
+VOZ_EVELYNN_VEL = (-10, -2)     # (%)
+VOZ_EVELYNN_TOM = (-20, -5)     # (Hz)
+
+# frases da voz por estilo ("voz_estilo" no config.json: "evelynn" ou "animada")
+FALAS_ESTILO = {
+    "animada": {"pick": "Bora de {n}", "pick_forte": "Confia, esse jogo é de {n}", "ok": "Pode travar {a} {n}",
+                "troca": "Opa, troca {a} {n}!", "vai_de": "Vai de {n}", "pronta": "Assistente pronta, bora jogar",
+                "comeco": "Partida começando. Tô de olho, boa sorte!"},
+    "evelynn": {"pick": "Hmm... hoje eu quero {n}", "pick_forte": "Esse jogo tem cheiro de presa fácil. Vai de {n}",
+                "ok": "Pode travar {a} {n}, querido", "troca": "Ah, não... larga {a} {n}.", "vai_de": "Vem de {n}",
+                "pronta": "Voltei. Vamos caçar?", "comeco": "Começou. Eles nem sabem o que vem aí."},
+}
+
+
+def fala_estilo(cfg, tipo, **kw):
+    est = FALAS_ESTILO.get(str((cfg or {}).get("voz_estilo", "animada")).lower(), FALAS_ESTILO["animada"])
+    return est[tipo].format(**kw)
 # vozes que o usuário bloqueou: guardadas só como hash do nome da pessoa da voz, pra o nome não aparecer
 # no código, na janela nem no log. Vale pra qualquer provedor (edge, Azure, Windows).
 VOZES_PROIBIDAS = {"ba83a3b33a8d1118ab39c321e80675fafed230d561983c526a3324225810bc16"}
@@ -1108,8 +1240,12 @@ class _ProvedorWindows:
     LISTAR = ("Add-Type -AssemblyName System.Speech;"
               "(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices()|"
               "ForEach-Object{$_.VoiceInfo.Name}")
-    FALAR = ("Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
-             "$s.SelectVoice($env:VOZ_NOME);$s.Rate=[int]$env:VOZ_VEL;$s.Speak($env:VOZ_TEXTO)")
+    # para no primeiro erro e confere a voz antes de falar: sem isso, se SelectVoice falha o PowerShell
+    # segue em frente e fala com a voz PADRÃO do Windows (que pode ser uma voz proibida)
+    FALAR = ("$ErrorActionPreference='Stop';"
+             "Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+             "$s.SelectVoice($env:VOZ_NOME);if($s.Voice.Name -ne $env:VOZ_NOME){exit 3};"
+             "$s.Rate=[int]$env:VOZ_VEL;$s.Speak($env:VOZ_TEXTO)")
 
     def __init__(self, local):
         if os.name != "nt":
@@ -1147,7 +1283,13 @@ class Voz:
         self.tocando_prio = None
         self.local = self._ler_local()
         animada = cfg.get("voz_animada", True)
-        if animada:
+        if str(cfg.get("voz_estilo", "")).lower() == "evelynn":
+            self.vel_neural, aj_v = _tempero(cfg.get("voz_evelynn_velocidade", "-6%"), "%", VOZ_EVELYNN_VEL, "-6%")
+            self.tom, aj_t = _tempero(cfg.get("voz_evelynn_tom", "-12Hz"), "Hz", VOZ_EVELYNN_TOM, "-12Hz")
+            for aj in (aj_v, aj_t):
+                if aj:
+                    self._registrar(f"tempero Evelynn ajustado pra faixa segura: {aj}")
+        elif animada:
             self.vel_neural, aj_v = _tempero(cfg.get("voz_neural_velocidade", "+10%"), "%", VOZ_FAIXA_VEL, "+10%")
             self.tom, aj_t = _tempero(cfg.get("voz_neural_tom", "+15Hz"), "Hz", VOZ_FAIXA_TOM, "+15Hz")
             for aj in (aj_v, aj_t):
@@ -1296,7 +1438,8 @@ class Voz:
              "Jogo perfeito pra Michelle", "Kog'Maw e Miss Fortune", "Já dá pra comprar Lembranças do Lorde Dominik",
              "Eles têm muito burst, guarde o flash", "Cuidado com gank, o jungle deles sumiu"]
     # o clima novo: uma animada, uma de item, uma de alerta
-    TESTE_ANIMADA = [("Bora! Seleção começou e eu tô no gás, vamo subir esse elo!", 3),
+    TESTE_ANIMADA = [("Hmm... hoje eu quero Vayne: na sua mão rende contra o Jhin", 2),
+                     ("Bora! Seleção começou e eu tô no gás, vamo subir esse elo!", 3),
                      ("Já pode fechar o Gume, partiu dano!", 2),
                      ("Vida baixa, recua!", 1)]
 
@@ -1392,6 +1535,10 @@ class Voz:
             return False
 
     def _falar_agora(self, prio, prazo, texto):
+        if voz_proibida(self.neural):   # última trava: nenhum caminho (reserva, cache, irmã) fala com ela
+            self._registrar(f"recusada na hora de falar (voz proibida): {texto[:60]}")
+            self.provedor, self.neural = None, ""
+            return
         if self.provedor.nome == "windows":
             return self._tocar_windows(prio, texto)
         os.makedirs(self.cache, exist_ok=True)
@@ -2153,7 +2300,7 @@ def trabalhador(args, cfg, regras, saida, voz):
                     aovivo.nova_partida()
                     ultimo_vivo, inicio_falado = 0, False
                     if voz_em_jogo and narrar:
-                        voz.falar("Partida começando. Tô de olho, boa sorte!", 2)
+                        voz.falar(fala_estilo(cfg, "comeco"), 2)
                     try:
                         aram_agora = bool(fonte.e_aram())
                     except Exception:
@@ -2358,7 +2505,7 @@ def main():
     Voz.extra_multi = {k: v for k, v in (regras.get("pronuncia_multilingue") or {}).items() if not k.startswith("_")}
     if os.environ.get("ASSISTENTE_ATUALIZADO"):
         voz.falar("Atualizei o programa pra versão nova", 2, validade=60)
-    voz.falar("Assistente pronta, bora jogar", 2, validade=60)
+    voz.falar(fala_estilo(cfg, "pronta"), 2, validade=60)
     class SaidaComAviso(queue.Queue):
         """Tudo que vai pra janela leva junto, no topo, o aviso curto da voz (quando a voz não pode falar)."""
         def put(self, item, *a, **k):

@@ -9,6 +9,12 @@ O QUE ELE FAZ
   PRIORIDADE (config.json -> "prioridade"): "meta" (padrão) pesa forte o tier de cada ADC no patch atual
   (regras.json -> "meta", atualizado toda semana pela tarefa automática) e ignora favoritos; "favoritos" volta
   a priorizar os seus favoritos (a voz fica neles e só puxa outro quando ele é bem melhor no jogo).
+  "pool" (o seu agora): SUA MÃO PRIMEIRO. Só sugere campeões do "pool"; "fora_da_ranked" fica de fora até
+  você devolver pro pool. Pesa o seu win rate ("taxas_opgg", ou o histórico do coach quando tiver mais jogos),
+  o tier do patch só desempata. "elo": "prata" favorece quem tem dano e se resolve sozinho e tira ponto de quem
+  depende do time (Ashe, Kog'Maw). "matchups_pessoais" passa na frente da tabela geral ("perde": seu pior
+  matchup, a assistente manda trocar; "bom_contra": rende na sua mão) e "ban_por_campeao" ({"Caitlyn": "Jhin"})
+  é o ban padrão com aquele campeão em hover. O primeiro pick vem com "Por quê:" em uma frase.
   "suporte_confiavel": false (padrão agora) dá mais valor a ADC que se vira sozinho (Kai'Sa, Xayah, Ezreal, Sivir)
   e menos a quem depende do suporte (Kog'Maw, Samira, Nilah); true volta a pesar forte a dupla com o suporte.
 - Se você cair em outra rota (autofill), avisa na hora ("Atenção, você caiu de suporte"), desliga as sugestões
@@ -72,8 +78,12 @@ VOZ
 Usa uma voz neural da Microsoft, bem natural (padrão: "pt-BR-ThalitaMultilingualNeural"). Ela é multilíngue:
 fala português e lê os termos em inglês do jeito certo no meio da frase (lane, all-in, Draven, Kai'Sa).
 Precisa de internet e do pacote edge-tts, que o "iniciar.bat" instala sozinho. Frases repetidas ficam na pasta
-"cache_voz" e saem na hora. Se a voz neural falhar, ele tenta outra (Antonio) e, por último, a voz do Windows.
-A janelinha mostra "Voz em uso" quando está parada; se aparecer "Windows (robótica)", o motivo fica no voz_log.txt.
+"cache_voz" e saem na hora. Se a voz falhar, ela NÃO troca sozinha: só usa um reserva que você autorizar em
+"voz_fallback_autorizado"; sem ele, fica sem voz e o motivo vai pro voz_log.txt. As vozes proibidas são recusadas
+em qualquer caminho (inclusive na voz do Windows, que confere o nome antes de falar).
+ESTILO ("voz_estilo"): "evelynn" (o seu agora) = a mesma voz feminina, mais grave e mais lenta, com falas de
+predadora ("Esse jogo tem cheiro de presa fácil. Vai de Vayne..."); ajuste fino em "voz_evelynn_velocidade"
+(-10% a -2%) e "voz_evelynn_tom" (-20Hz a -5Hz). "animada" volta à voz de coach animada (+10%, +15Hz).
 Trocar a voz: no config.json, "voz_neural" ("pt-BR-ThalitaMultilingualNeural" ou "pt-BR-AntonioNeural", masculina).
 "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%"...). Deixe "voz_neural" vazio ("") pra usar a do Windows.
 Termos de jogo que a voz lia errado (engage, backline, frontline, teamfight...) são falados do jeito brasileiro
@@ -130,7 +140,8 @@ ATUALIZAÇÃO DO PROGRAMA
 Ao abrir, ele também confere no mesmo GitHub se há versão nova do programa (assistente_draft.py, ao_vivo.py,
 coach.py, analisar_historico.bat e este LEIA-ME). Se houver, baixa, confere que não veio com erro, guarda a
 versão antiga em backup_codigo\ e reabre sozinho ("Atualizei o programa pra versão nova").
-O config.json (seu pool e favoritos) nunca é trocado. Pra desligar: "atualizar_codigo": false no config.json.
+O config.json (seu pool e favoritos) nunca é trocado; só ajustes pedidos por você entram, uma vez,
+com cópia do antigo em backup_codigo\ (ex.: o pool primeiro, de dez/2026). Pra desligar: "atualizar_codigo": false no config.json.
 
 HISTÓRICO
 Uma vez por dia, ao abrir fora de partida, ele lê suas últimas ~20 partidas no client (sem login, pela API local),

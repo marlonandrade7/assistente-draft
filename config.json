@@ -1,36 +1,14 @@
 {
  "_sobre": "Configuração do Assistente de Draft.",
  "pool": [
-  "Aphelios",
-  "Ashe",
   "Caitlyn",
-  "Draven",
-  "Ezreal",
-  "Jhin",
-  "Jinx",
-  "Kai'Sa",
-  "Kalista",
-  "Kog'Maw",
-  "Lucian",
-  "Miss Fortune",
-  "Nilah",
-  "Samira",
-  "Senna",
-  "Sivir",
-  "Smolder",
-  "Tristana",
-  "Twitch",
-  "Varus",
   "Vayne",
-  "Xayah",
-  "Yunara",
-  "Zeri",
-  "Ziggs"
+  "Twitch",
+  "Kai'Sa",
+  "Ashe"
  ],
  "favoritos": [
-  "Caitlyn",
-  "Jinx",
-  "Tristana"
+  "Caitlyn"
  ],
  "bonus_favorito": 0,
  "apelidos": {
@@ -56,6 +34,63 @@
  "alertas_itens_meio_jogo": false,
  "coach_fala_completa": false,
  "avisos_ouro": true,
- "prioridade": "meta",
- "suporte_confiavel": false
+ "prioridade": "pool",
+ "suporte_confiavel": false,
+ "fora_da_ranked": [
+  "Jinx",
+  "Xayah",
+  "Aphelios",
+  "Ezreal"
+ ],
+ "elo": "prata",
+ "taxas_opgg": {
+  "Caitlyn": [
+   44,
+   38
+  ],
+  "Vayne": [
+   13,
+   5
+  ],
+  "Twitch": [
+   8,
+   5
+  ],
+  "Kai'Sa": [
+   9,
+   9
+  ],
+  "Jinx": [
+   11,
+   21
+  ]
+ },
+ "matchups_pessoais": {
+  "Caitlyn": {
+   "perde": [
+    "Jhin",
+    "Ezreal",
+    "Samira"
+   ]
+  },
+  "Vayne": {
+   "bom_contra": [
+    "Jhin",
+    "Ezreal",
+    "Samira"
+   ]
+  },
+  "Twitch": {
+   "bom_contra": [
+    "Jhin",
+    "Ezreal",
+    "Samira"
+   ]
+  }
+ },
+ "ban_por_campeao": {
+  "Caitlyn": "Jhin"
+ },
+ "config_versao": 3,
+ "voz_estilo": "evelynn"
 }
