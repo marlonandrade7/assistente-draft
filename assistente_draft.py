@@ -129,6 +129,13 @@ MIGRACOES_CONFIG = [
         "voz_neural": "pf_dora",
         "voz_fallback_autorizado": None,
     }),
+    (5, "volta pra Thalita (o Kokoro em português não ficou bom), com ajuste leve: um pouco mais lenta, quase sem mexer no tom", {
+        "voz_provedor": "edge",
+        "voz_neural": "pt-BR-ThalitaMultilingualNeural",
+        "voz_evelynn_velocidade": "-5%",
+        "voz_evelynn_tom": "-2Hz",
+        "voz_fallback_autorizado": None,
+    }),
 ]
 
 
@@ -1147,8 +1154,8 @@ VOZ_CACHE_MAX_DIAS = 60         # áudio sem uso há mais tempo que isso é apag
 VOZ_FAIXA_VEL = (8, 12)         # temperos seguros da voz animada (%)
 VOZ_FAIXA_TOM = (10, 20)        # (Hz)
 # estilo Evelynn: a MESMA voz autorizada (nunca outra), mais grave e mais lenta, com falas de predadora
-VOZ_EVELYNN_VEL = (-10, -2)     # (%)
-VOZ_EVELYNN_TOM = (-20, -5)     # (Hz)
+VOZ_EVELYNN_VEL = (-12, 0)      # (%)
+VOZ_EVELYNN_TOM = (-8, 0)       # (Hz) mexer muito no tom deixa a voz mecânica: no máximo um pouco mais grave
 
 # frases da voz por estilo ("voz_estilo" no config.json: "evelynn" ou "animada")
 FALAS_ESTILO = {
@@ -1176,7 +1183,7 @@ FALAS_ESTILO = {
 # voz dinâmica: o MESMO timbre muda o jeito conforme o momento (velocidade %, tom Hz).
 # coach = draft (direta); provocante = você embalado; calma = morrendo muito ou atrás (acolhedora, devagar)
 HUMORES = {
-    "evelynn": {"coach": (-4, -8), "provocante": (-8, -14), "calma": (-14, -10)},
+    "evelynn": {"coach": (-5, -2), "provocante": (-7, -4), "calma": (-12, 0)},
     "animada": {"coach": (10, 15), "provocante": (12, 18), "calma": (0, 5)},
 }
 FALAS_HUMOR = {
@@ -1590,8 +1597,8 @@ class Voz:
         self.local = self._ler_local()
         animada = cfg.get("voz_animada", True)
         if str(cfg.get("voz_estilo", "")).lower() == "evelynn":
-            self.vel_neural, aj_v = _tempero(cfg.get("voz_evelynn_velocidade", "-6%"), "%", VOZ_EVELYNN_VEL, "-6%")
-            self.tom, aj_t = _tempero(cfg.get("voz_evelynn_tom", "-12Hz"), "Hz", VOZ_EVELYNN_TOM, "-12Hz")
+            self.vel_neural, aj_v = _tempero(cfg.get("voz_evelynn_velocidade", "-5%"), "%", VOZ_EVELYNN_VEL, "-5%")
+            self.tom, aj_t = _tempero(cfg.get("voz_evelynn_tom", "-2Hz"), "Hz", VOZ_EVELYNN_TOM, "-2Hz")
             for aj in (aj_v, aj_t):
                 if aj:
                     self._registrar(f"tempero Evelynn ajustado pra faixa segura: {aj}")
@@ -1845,6 +1852,12 @@ class Voz:
              "Jogo perfeito pra Michelle", "Kog'Maw e Miss Fortune", "Já dá pra comprar Lembranças do Lorde Dominik",
              "Eles têm muito burst, guarde o flash", "Cuidado com gank, o jungle deles sumiu"]
     # o clima novo: uma animada, uma de item, uma de alerta
+    # as 4 frases de aprovação da voz (draft, escolha, calma, provocante), cada uma no seu tom
+    TESTE_HUMOR = [("Bana o Jhin, querido. Pegue sua Caitlyn e me mostre do que você é capaz.", "coach"),
+                   ("Hmm... tem certeza? O Twitch dá, mas a Vayne é melhor nesse jogo: na sua mão rende contra o Jhin.",
+                    "coach"),
+                   ("Calma, respira fundo. Vamos com calma pra ver o que fazer.", "calma"),
+                   ("Isso, querido. Eles já estão com medo de você.", "provocante")]
     TESTE_ANIMADA = [("Hmm... hoje eu quero Vayne: na sua mão rende contra o Jhin", 2),
                      ("Bora! Seleção começou e eu tô no gás, vamo subir esse elo!", 3),
                      ("Já pode fechar o Gume, partiu dano!", 2),
@@ -2960,12 +2973,14 @@ def main():
         print(f"  disponível: sim ({v.status})" + ("" if v.ativa else "  [fora do Windows: só texto]"))
         apelidos = {int(k): t for k, t in (regras.get("apelidos_itens") or {}).items() if str(k).isdigit()}
         apelidos = {**av.APELIDOS_ITENS, **apelidos}
-        frases = [(f, 2) for f in Voz.TESTE] + Voz.TESTE_ANIMADA + \
-            [(f"Já pode fechar {t}", 2) for t in list(dict.fromkeys(apelidos.values()))[:12]]
-        print("\nAnote o número das frases que soarem erradas.\n")
-        for n, (frase, prio) in enumerate(frases, 1):
-            print(f"{n:2}. {frase}\n    (falado como: {v.pronuncia(frase)})")
-            v.falar(frase, prio, validade=600)
+        # primeiro as 4 frases de aprovação da voz, cada uma no seu tom; depois a lista de pronúncia
+        frases = [(f, 2, h) for f, h in Voz.TESTE_HUMOR] + [(f, 2, None) for f in Voz.TESTE] + \
+            [(f, p, None) for f, p in Voz.TESTE_ANIMADA] + \
+            [(f"Já pode fechar {t}", 2, None) for t in list(dict.fromkeys(apelidos.values()))[:12]]
+        print("\nAnote o número das frases que soarem erradas (1 a 4: o jeito da voz; o resto: pronúncia).\n")
+        for n, (frase, prio, humor) in enumerate(frases, 1):
+            print(f"{n:2}. {frase}" + (f"  [tom: {humor}]" if humor else "") + f"\n    (falado como: {v.pronuncia(frase)})")
+            v.falar(frase, prio, validade=600, humor=humor)
             while not v.fila.empty() or v.tocando_prio:
                 time.sleep(0.2)
             time.sleep(1.5 if v.ativa else 0)

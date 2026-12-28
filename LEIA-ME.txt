@@ -79,7 +79,10 @@ COMO USAR (PC de jogo)
 4. Quer um .exe? Rode "gerar_exe.bat" uma vez; ele cria a pasta dist com AssistenteDraft.exe.
 
 VOZ
-VOZ LOCAL (a sua agora: "voz_provedor": "kokoro", "voz_neural": "pf_dora"): o Kokoro-82M roda no seu PC, sem
+A SUA AGORA: a Thalita online ("voz_provedor": "edge"), com ajuste leve: um pouco mais lenta, quase sem mexer
+no tom (mexer muito no tom é o que deixa a voz mecânica). Pra ouvir as 4 frases de aprovação (draft, escolha,
+calma, provocante) e a lista de pronúncia: dois cliques em "testar_pronuncia.bat".
+VOZ LOCAL (opcional, "voz_provedor": "kokoro", "voz_neural": "pf_dora"): o Kokoro-82M roda no seu PC, sem
 internet depois de baixado, voz feminina natural em português. Na primeira vez o programa instala sozinho o
 pacote (kokoro-onnx + soundfile) e baixa a voz (uns 350 MB) pra pasta "voz_local"; até terminar, ela fica em
 silêncio e as dicas aparecem na janela. Se o Kokoro falhar, ela NUNCA troca de voz: fica quieta e mostra na
@@ -96,7 +99,7 @@ Precisa de internet e do pacote edge-tts, que o "iniciar.bat" instala sozinho. F
 em qualquer caminho (inclusive na voz do Windows, que confere o nome antes de falar).
 ESTILO ("voz_estilo"): "evelynn" (o seu agora) = a mesma voz feminina, mais grave e mais lenta, com falas de
 predadora ("Esse jogo tem cheiro de presa fácil. Vai de Vayne..."); ajuste fino em "voz_evelynn_velocidade"
-(-10% a -2%) e "voz_evelynn_tom" (-20Hz a -5Hz). "animada" volta à voz de coach animada (+10%, +15Hz).
+(-12% a 0%) e "voz_evelynn_tom" (-8Hz a 0Hz). "animada" volta à voz de coach animada (+10%, +15Hz).
 VOZ DINÂMICA ("voz_dinamica", ligada): a mesma voz muda o jeito com o momento. No draft, coach direta
 ("Bana o Jhin, querido. Pegue sua Caitlyn e me mostre do que você é capaz"). Na partida, pelo seu placar:
 morrendo muito (2 mortes em 4 min, ou 3+ mortes a mais que abates) ou o time bem atrás -> calma e acolhedora,
