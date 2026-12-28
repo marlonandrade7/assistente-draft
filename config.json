@@ -16,8 +16,8 @@
  },
  "voz": true,
  "velocidade_voz": 1,
- "voz_neural": "pt-BR-ThalitaMultilingualNeural",
- "voz_provedor": "edge",
+ "voz_neural": "pf_dora",
+ "voz_provedor": "kokoro",
  "voz_neural_velocidade": "+10%",
  "voz_neural_tom": "+15Hz",
  "voz_animada": true,
@@ -91,6 +91,6 @@
  "ban_por_campeao": {
   "Caitlyn": "Jhin"
  },
- "config_versao": 3,
+ "config_versao": 4,
  "voz_estilo": "evelynn"
 }

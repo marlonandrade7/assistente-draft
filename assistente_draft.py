@@ -124,6 +124,11 @@ MIGRACOES_CONFIG = [
     (3, "voz feminina estilo Evelynn (a mesma voz, mais grave e provocante; \"voz_estilo\": \"animada\" volta)", {
         "voz_estilo": "evelynn",
     }),
+    (4, "voz neural local Kokoro (pf_dora, feminina, sem internet depois de baixar; se falhar, fica em silêncio)", {
+        "voz_provedor": "kokoro",
+        "voz_neural": "pf_dora",
+        "voz_fallback_autorizado": None,
+    }),
 ]
 
 
@@ -1308,6 +1313,202 @@ class _ProvedorWindows:
         return {l.strip() for l in r.stdout.splitlines() if l.strip()}
 
 
+# ---------------------------------------------------------------- voz neural LOCAL (sem internet depois de baixar)
+VOZ_LOCAL_PASTA = "voz_local"
+# arquivo -> (link, tamanho mínimo em bytes pra considerar o download completo)
+KOKORO_ARQS = {
+    "kokoro-v1.0.onnx": ("https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+                         "kokoro-v1.0.onnx", 300_000_000),
+    "voices-v1.0.bin": ("https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+                        "voices-v1.0.bin", 25_000_000),
+}
+PIPER_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/"
+# voz dinâmica na voz local (o Kokoro não tem controle de emoção): (velocidade, pausa entre frases em segundos)
+HUMORES_LOCAL = {"coach": (1.0, 0.2), "provocante": (0.92, 0.35), "calma": (0.85, 0.55)}
+
+
+class _ProvedorLocal:
+    """Base das vozes que rodam no próprio PC (Kokoro, Piper). Gera WAV frase por frase, com a pausa do humor,
+    numa trava (o modelo roda um de cada vez: a fila e o pré-cache dividem ele)."""
+    ext = ".wav"
+    pacotes = []
+    _trava = threading.Lock()
+
+    @classmethod
+    def faltando(cls, voz):
+        """O que falta instalar/baixar: (pacotes pip, {arquivo: (link, mínimo)})."""
+        return [], {}
+
+    def __init__(self, local):
+        raise NotImplementedError
+
+    def trecho(self, texto, velocidade):
+        raise NotImplementedError
+
+    def sintetizar(self, texto, voz, vel, tom, destino, timeout):
+        import numpy as np
+        import soundfile as sf
+        velocidade = float(str(vel).lstrip("x"))
+        pausa = float(str(tom).lstrip("p"))
+        partes = [p for p in re.split(r"(?<=[.!?…])\s+", texto.strip()) if p.strip()] or [texto]
+        audio, sr = [], 24000
+        with self._trava:
+            for p in partes:
+                amostras, sr = self.trecho(p, velocidade)
+                audio += [np.asarray(amostras, dtype=np.float32), np.zeros(int(sr * pausa), dtype=np.float32)]
+        sf.write(destino, np.concatenate(audio[:-1] or audio), sr, format="WAV")
+
+
+class _ProvedorKokoro(_ProvedorLocal):
+    """Kokoro-82M (Apache 2.0), roda na CPU, português do Brasil (pf_dora = feminina)."""
+    nome = "kokoro"
+    pacotes = ["kokoro-onnx", "soundfile"]
+
+    @classmethod
+    def faltando(cls, voz):
+        pac = []
+        for mod, pip in (("kokoro_onnx", "kokoro-onnx"), ("soundfile", "soundfile")):
+            try:
+                __import__(mod)
+            except ImportError:
+                pac.append(pip)
+        pasta = os.path.join(PASTA, VOZ_LOCAL_PASTA)
+        arqs = {a: v for a, v in KOKORO_ARQS.items()
+                if not os.path.exists(os.path.join(pasta, a)) or os.path.getsize(os.path.join(pasta, a)) < v[1]}
+        return pac, arqs
+
+    def __init__(self, local):
+        pac, arqs = self.faltando(None)
+        if pac or arqs:
+            raise RuntimeError("voz local ainda não instalada (falta " + ", ".join(pac + list(arqs)) + ")")
+        from kokoro_onnx import Kokoro
+        pasta = os.path.join(PASTA, VOZ_LOCAL_PASTA)
+        self.k = Kokoro(os.path.join(pasta, "kokoro-v1.0.onnx"), os.path.join(pasta, "voices-v1.0.bin"))
+        self.voz = None
+
+    def vozes(self, timeout=10):
+        return set(self.k.get_voices())
+
+    def trecho(self, texto, velocidade):
+        return self.k.create(texto, voice=self.voz, speed=velocidade, lang="pt-br")
+
+    def sintetizar(self, texto, voz, vel, tom, destino, timeout):
+        self.voz = voz
+        super().sintetizar(texto, voz, vel, tom, destino, timeout)
+
+
+class _ProvedorPiper(_ProvedorLocal):
+    """Piper (mais leve que o Kokoro; vozes pt-BR masculinas: pt_BR-faber-medium, pt_BR-cadu-medium,
+    pt_BR-jeff-medium). Só se você escolher ("voz_provedor": "piper"), nunca sozinho."""
+    nome = "piper"
+    pacotes = ["piper-tts", "soundfile"]
+
+    @classmethod
+    def faltando(cls, voz):
+        pac = []
+        for mods, pip in ((("piper_tts", "piper"), "piper-tts"), (("soundfile",), "soundfile")):
+            for mod in mods:
+                try:
+                    __import__(mod)
+                    break
+                except ImportError:
+                    continue
+            else:
+                pac.append(pip)
+        pasta = os.path.join(PASTA, VOZ_LOCAL_PASTA)
+        voz = voz or "pt_BR-faber-medium"
+        partes = voz.split("-")   # pt_BR-faber-medium -> pt_BR/faber/medium
+        base = PIPER_BASE + f"{partes[1]}/{partes[2]}/{voz}" if len(partes) == 3 else ""
+        arqs = {}
+        for a, minimo in ((voz + ".onnx", 5_000_000), (voz + ".onnx.json", 500)):
+            c = os.path.join(pasta, a)
+            if base and (not os.path.exists(c) or os.path.getsize(c) < minimo):
+                arqs[a] = (base + a[len(voz):], minimo)
+        return pac, arqs
+
+    def __init__(self, local):
+        self.voice, self.nome_voz = None, None
+
+    def _carregar(self, voz):
+        if self.nome_voz == voz:
+            return
+        pac, arqs = self.faltando(voz)
+        if pac or arqs:
+            raise RuntimeError("voz Piper ainda não instalada (falta " + ", ".join(pac + list(arqs)) + ")")
+        try:
+            from piper_tts import PiperVoice
+        except ImportError:
+            from piper import PiperVoice
+        self.voice = PiperVoice.load(os.path.join(PASTA, VOZ_LOCAL_PASTA, voz + ".onnx"))
+        self.nome_voz = voz
+
+    def vozes(self, timeout=10):
+        pasta = os.path.join(PASTA, VOZ_LOCAL_PASTA)
+        return {a[:-5] for a in (os.listdir(pasta) if os.path.isdir(pasta) else []) if a.endswith(".onnx")}
+
+    def trecho(self, texto, velocidade):
+        import io
+        import wave
+        import numpy as np
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            try:                       # piper-tts 1.3+
+                try:
+                    from piper_tts import SynthesisConfig
+                except ImportError:
+                    from piper import SynthesisConfig
+                self.voice.synthesize_wav(texto, w, syn_config=SynthesisConfig(length_scale=1 / velocidade))
+            except ImportError:        # piper-tts antigo
+                self.voice.synthesize(texto, w, length_scale=1 / velocidade)
+        buf.seek(0)
+        with wave.open(buf, "rb") as w:
+            sr, dados = w.getframerate(), w.readframes(w.getnframes())
+        return np.frombuffer(dados, dtype=np.int16).astype(np.float32) / 32768.0, sr
+
+    def sintetizar(self, texto, voz, vel, tom, destino, timeout):
+        self._carregar(voz)
+        super().sintetizar(texto, voz, vel, tom, destino, timeout)
+
+
+def preparar_voz_local(prov, voz, progresso=None):
+    """Instala o pacote (pip) e baixa os arquivos da voz local, com progresso. True se ficou tudo pronto."""
+    pac, arqs = prov.faltando(voz)
+    if pac:
+        if getattr(sys, "frozen", False):
+            raise RuntimeError("no .exe não dá pra instalar pacote: rode pelo iniciar.bat")
+        py = sys.executable
+        if os.path.basename(py).lower() == "pythonw.exe":
+            py = os.path.join(os.path.dirname(py), "python.exe")
+        progresso and progresso("instalando " + ", ".join(pac))
+        r = subprocess.run([py, "-m", "pip", "install", "--user", "--quiet", "--upgrade"] + pac,
+                           capture_output=True, text=True, timeout=900,
+                           creationflags=0x08000000 if os.name == "nt" else 0)
+        if r.returncode != 0:
+            raise RuntimeError("pip falhou: " + (r.stderr or r.stdout)[-200:])
+        import importlib
+        importlib.invalidate_caches()
+    pasta = os.path.join(PASTA, VOZ_LOCAL_PASTA)
+    os.makedirs(pasta, exist_ok=True)
+    for nome, (link, minimo) in arqs.items():
+        destino = os.path.join(pasta, nome)
+        with urllib.request.urlopen(link, timeout=30) as r, open(destino + ".part", "wb") as f:
+            total, feito, ultimo = int(r.headers.get("Content-Length") or 0), 0, 0
+            while True:
+                bloco = r.read(1 << 20)
+                if not bloco:
+                    break
+                f.write(bloco)
+                feito += len(bloco)
+                if progresso and total and time.time() - ultimo > 1:
+                    ultimo = time.time()
+                    progresso(f"baixando {nome}: {100 * feito // total}%")
+        if os.path.getsize(destino + ".part") < minimo:
+            os.remove(destino + ".part")
+            raise RuntimeError(f"download incompleto de {nome}")
+        os.replace(destino + ".part", destino)
+    return True
+
+
 class Voz:
     """Fala com UMA voz autorizada, sem trocar sozinha.
     - Provedor ('voz_provedor'): edge (edge-tts, padrão) ou azure (chave só no PC). A voz é conferida pelo nome
@@ -1373,7 +1574,8 @@ class Voz:
         except Exception:
             return {}
 
-    PROVEDORES = {"edge": _ProvedorEdge, "azure": _ProvedorAzure, "windows": _ProvedorWindows}
+    PROVEDORES = {"edge": _ProvedorEdge, "azure": _ProvedorAzure, "windows": _ProvedorWindows,
+                  "kokoro": _ProvedorKokoro, "piper": _ProvedorPiper}
 
     def validar(self):
         """Confere, na lista do provedor, que a voz configurada existe com o nome EXATO. Uma vez por sessão
@@ -1391,6 +1593,8 @@ class Voz:
                 continue
             except Exception as e:
                 motivos.append(f"{prov_nome}: indisponível ({e})")
+                if prov_nome in ("kokoro", "piper") and "não instalada" in str(e):
+                    self._preparar_local(prov_nome, voz)   # baixa/instala em segundo plano e valida de novo
                 continue
             try:
                 lista = prov.vozes()
@@ -1402,7 +1606,7 @@ class Voz:
                 # A lista publicada do edge não traz algumas vozes que o serviço aceita (a Thalita Multilingual
                 # é uma). Teste com o NOME EXATO: o serviço recusa nome que não existe, então áudio de volta
                 # confirma essa voz. Não deu: só a mesma Thalita sem 'Multilingual', se estiver na lista.
-                if prov_nome != "windows" and self._sondar(prov, voz):
+                if prov_nome not in ("windows", "kokoro", "piper") and self._sondar(prov, voz):
                     self._registrar(f"{prov_nome}: {voz} não está na lista publicada, mas respondeu pelo nome exato")
                 else:
                     irma = voz.replace("MultilingualNeural", "Neural")
@@ -1419,9 +1623,16 @@ class Voz:
             self.aviso = None if (prov_nome, voz) == self.opcoes[0] else \
                 f"Voz principal indisponível; usando o reserva autorizado ({prov_nome})."
             self.status = f"{voz} ({prov_nome}, {self.vel_neural}, {self.tom})"
-            self._registrar(f"voz ok: provedor={prov_nome} voz={voz} vel={self.vel_neural} tom={self.tom}"
+            if prov_nome in ("kokoro", "piper"):
+                self.status = f"{voz} ({prov_nome}, voz local, sem internet)"
+            self._registrar(f"voz ok: provedor={prov_nome} voz={voz} "
+                            + ("(voz local: velocidade e pausa pelo humor)" if prov_nome in ("kokoro", "piper")
+                               else f"vel={self.vel_neural} tom={self.tom}")
                             + (f" | antes: {'; '.join(motivos)}" if motivos else ""))
             self._validada.set()
+            if prov_nome in ("kokoro", "piper") and self.usar_cache and not getattr(self, "_precache_ok", False):
+                self._precache_ok = True
+                threading.Thread(target=self._precache, daemon=True).start()
             return True
         if sem_rede:   # a voz não sumiu, a rede é que falhou: frases já salvas dessa mesma voz continuam
             self.provedor, self.neural = sem_rede
@@ -1432,11 +1643,85 @@ class Voz:
             self._validada.set()
             return False
         self.provedor, self.neural, self.so_cache = None, "", False
+        if getattr(self, "_preparando", False):   # a voz local está sendo instalada: o aviso de progresso fica
+            self._registrar("voz local ainda não pronta: " + "; ".join(motivos))
+            self._validada.set()
+            return False
         self.status = "sem voz (a voz autorizada não está disponível, veja voz_log.txt)"
         self.aviso = "Voz desligada: a voz autorizada não está disponível agora. Veja voz_log.txt."
         self._registrar("voz recusada, nenhuma voz autorizada disponível: " + "; ".join(motivos))
         self._validada.set()
         return False
+
+    def _preparar_local(self, prov_nome, voz):
+        """Instala o pacote e baixa a voz local em segundo plano (uma vez). Enquanto isso: silêncio + texto na janela."""
+        if getattr(self, "_preparando", False):
+            return
+        self._preparando = True
+
+        def prog(msg):
+            self.status = f"preparando a voz local: {msg}"
+            self.aviso = f"Preparando a voz local ({msg}). Até lá, as dicas aparecem só aqui na janela."
+
+        def rodar():
+            try:
+                preparar_voz_local(self.PROVEDORES[prov_nome], voz, prog)
+                self._registrar(f"voz local pronta ({prov_nome}, {voz})")
+                self.aviso = None
+                self.validar()
+            except Exception as e:
+                self._registrar(f"não consegui preparar a voz local ({type(e).__name__}: {str(e)[:200]})")
+                self.aviso = ("Não consegui instalar a voz local (veja voz_log.txt). Sem voz por enquanto: "
+                              "as dicas aparecem só aqui na janela.")
+            finally:
+                self._preparando = False
+        threading.Thread(target=rodar, daemon=True).start()
+
+    def _medir(self, arq, levou):
+        """Voz local lenta demais pro PC? Avisa (não troca sozinha: o Piper é voz masculina, a escolha é sua)."""
+        if not self.provedor or self.provedor.nome != "kokoro":
+            return
+        try:
+            import soundfile as sf
+            dur = sf.info(arq).duration
+        except Exception:
+            return
+        lentas = getattr(self, "_lentas", 0) + (1 if dur and levou > 2.5 * dur else 0)
+        self._lentas = lentas
+        if lentas >= 3 and not getattr(self, "_avisou_lenta", False):
+            self._avisou_lenta = True
+            self._registrar(f"Kokoro lento neste PC ({levou:.1f}s pra {dur:.1f}s de áudio)")
+            self.aviso = ("A voz Kokoro está lenta neste PC. Se atrasar muito, troque no config.json pra "
+                          "\"voz_provedor\": \"piper\" (mais leve, voz masculina).")
+
+    # frases fixas (sempre iguais): geradas uma vez em segundo plano pra tocar na hora
+    def _precache(self):
+        time.sleep(5)
+        frases = [(f, "coach") for f in FALAS_ESTILO.get(self.estilo, {}).values() if "{" not in f]
+        for humor, lst in FALAS_HUMOR.get(self.estilo, {}).items():
+            frases += [(f, humor) for f in lst]
+        frases += [(f, "coach") for f in ("Vida baixa, recua!", "Nível 6! Ultimate liberada, procura a troca.",
+                                          "Nível 11, sua ultimate ficou mais forte.", "Nível 16, ultimate no máximo.")]
+        feitas = 0
+        for texto, humor in frases:
+            if not self.provedor or self.provedor.nome not in ("kokoro", "piper"):
+                return
+            try:
+                txt = self.pronuncia(texto)
+                vel, tom = self.prosodia(humor)
+                arq = self._arquivo(txt, vel, tom)
+                if self._mp3_ok(arq):
+                    continue
+                os.makedirs(self.cache, exist_ok=True)
+                self.provedor.sintetizar(txt, self.neural, vel, tom, arq + ".tmp", 30)
+                os.replace(arq + ".tmp", arq)
+                feitas += 1
+            except Exception as e:
+                self._registrar(f"pré-cache falhou ({type(e).__name__}: {str(e)[:100]})")
+                return
+            time.sleep(0.3)
+        if feitas:
+            self._registrar(f"pré-cache: {feitas} frases fixas salvas")
 
     def _sondar(self, prov, voz):
         """Gera uma frase curtinha com o nome exato da voz. True = o serviço tem essa voz."""
@@ -1472,6 +1757,8 @@ class Voz:
              "Ornn": "Órn", "Aatrox": "Êitrox", "Pyke": "Páik", "Yuumi": "Iúmi", "Yasuo": "Iasuô", "Yone": "Iônê",
              "Kha'Zix": "Kazíks", "Rengar": "Rêngar", "Lord Dominik": "Lórd Dóminik", "Thornmail": "Tórnmeil"}
     extra = {}
+    # ajustes pra voz local (o Kokoro/Piper leem com o espeak do português): conferidos pelos fonemas
+    NOMES_LOCAL = {"flash": "fléch", "Miss Fortune": "Mis Fórtchun", "Kog'Maw": "Kóg Mau"}
 
     extra_multi = {}
     # termos em inglês que a voz multilíngue lê errado no meio do português (ela leu "engage" como "angage").
@@ -1504,6 +1791,8 @@ class Voz:
         multi = "Multilingual" in (self.neural or self.opcoes[0][1])
         nomes = dict(self.TERMOS_MULTI, **self.extra_multi) if multi else \
             dict(self.TERMOS_MULTI, **self.TERMOS_PT, **self.NOMES, **self.extra)
+        if self.provedor is not None and self.provedor.nome in ("kokoro", "piper"):
+            nomes.update(self.NOMES_LOCAL)
         for nome in sorted(nomes, key=len, reverse=True):
             texto = re.sub(r"(?<![\w'])" + re.escape(nome) + r"(?![\w'])", nomes[nome], texto,
                            flags=re.IGNORECASE if nome.islower() else 0)
@@ -1519,7 +1808,11 @@ class Voz:
             pass
 
     def prosodia(self, humor):
-        """(velocidade, tom) da frase: o humor muda o jeito, o tempero do config vale pro 'coach'."""
+        """(velocidade, tom) da frase: o humor muda o jeito, o tempero do config vale pro 'coach'.
+        Na voz local (sem tom): ('x<velocidade>', 'p<pausa entre frases>')."""
+        if self.provedor is not None and self.provedor.nome in ("kokoro", "piper"):
+            v, p = HUMORES_LOCAL.get(humor if self.dinamica else "coach", HUMORES_LOCAL["coach"])
+            return f"x{v:.2f}", f"p{p:.2f}"
         if not self.dinamica or humor not in ("provocante", "calma"):
             return self.vel_neural, self.tom
         v, t = HUMORES[self.estilo][humor]
@@ -1574,6 +1867,9 @@ class Voz:
                 continue
             if not self.provedor:
                 self._registrar(f"não falada (sem voz autorizada): {texto[:60]}")
+                # fica em silêncio, mas o texto aparece na janela (nunca troca de voz sozinha)
+                base = (self.aviso or "Sem voz agora.").split(" Ela diria:")[0]
+                self.aviso = f"{base} Ela diria: “{texto[:120]}”"
                 continue
             try:
                 self._falar_agora(prio, prazo, self.pronuncia(texto), humor)
@@ -1583,7 +1879,8 @@ class Voz:
     def _arquivo(self, texto, vel=None, tom=None):
         import hashlib
         chave = f"v{VOZ_FORMATO_CACHE}|{self.provedor.nome}|{self.neural}|{vel or self.vel_neural}|{tom or self.tom}|{texto}"
-        return os.path.join(self.cache, hashlib.sha256(chave.encode("utf-8")).hexdigest()[:40] + ".mp3")
+        return os.path.join(self.cache, hashlib.sha256(chave.encode("utf-8")).hexdigest()[:40]
+                            + getattr(self.provedor, "ext", ".mp3"))
 
     @staticmethod
     def _mp3_ok(arq):
@@ -1591,8 +1888,9 @@ class Voz:
             if os.path.getsize(arq) < 512:
                 return False
             with open(arq, "rb") as f:
-                ini = f.read(3)
-            return ini == b"ID3" or (ini[0] == 0xFF and ini[1] & 0xE0 == 0xE0)
+                ini = f.read(12)
+            return ini[:3] == b"ID3" or (ini[0] == 0xFF and ini[1] & 0xE0 == 0xE0) \
+                or (ini[:4] == b"RIFF" and ini[8:12] == b"WAVE")
         except Exception:
             return False
 
@@ -1606,7 +1904,7 @@ class Voz:
             return self._tocar_windows(prio, texto)
         os.makedirs(self.cache, exist_ok=True)
         arq = self._arquivo(texto, vel, tom) if self.usar_cache else \
-            os.path.join(self.cache, f"tmp_{os.getpid()}_{threading.get_ident()}.mp3")
+            os.path.join(self.cache, f"tmp_{os.getpid()}_{threading.get_ident()}{getattr(self.provedor, 'ext', '.mp3')}")
         hit = self.usar_cache and self._mp3_ok(arq)
         if not hit and self.so_cache and time.time() - self.validado_em > 120:
             self.validar()          # de 2 em 2 minutos tenta voltar ao normal
@@ -1647,6 +1945,7 @@ class Voz:
                     self._registrar(self.provedor.aviso_log)
                     self.provedor.aviso_log = None
                 if self._mp3_ok(arq):
+                    self._medir(arq, time.time() - t0)
                     break
                 self._registrar("áudio gerado veio vazio ou corrompido" + (", gerando de novo" if tentativa == 1 else
                                                                           ", frase descartada"))
@@ -1675,7 +1974,8 @@ class Voz:
         mci = ctypes.windll.winmm.mciSendStringW
         buf = ctypes.create_unicode_buffer(32)
         mci("close voz", None, 0, None)
-        if mci(f'open "{arq}" type mpegvideo alias voz', None, 0, None) != 0:
+        tipo = "waveaudio" if arq.lower().endswith(".wav") else "mpegvideo"
+        if mci(f'open "{arq}" type {tipo} alias voz', None, 0, None) != 0:
             raise OSError("não consegui abrir o áudio")
         self._interromper, self.tocando_prio = False, prio
         try:

@@ -79,7 +79,16 @@ COMO USAR (PC de jogo)
 4. Quer um .exe? Rode "gerar_exe.bat" uma vez; ele cria a pasta dist com AssistenteDraft.exe.
 
 VOZ
-Usa uma voz neural da Microsoft, bem natural (padrão: "pt-BR-ThalitaMultilingualNeural"). Ela é multilíngue:
+VOZ LOCAL (a sua agora: "voz_provedor": "kokoro", "voz_neural": "pf_dora"): o Kokoro-82M roda no seu PC, sem
+internet depois de baixado, voz feminina natural em português. Na primeira vez o programa instala sozinho o
+pacote (kokoro-onnx + soundfile) e baixa a voz (uns 350 MB) pra pasta "voz_local"; até terminar, ela fica em
+silêncio e as dicas aparecem na janela. Se o Kokoro falhar, ela NUNCA troca de voz: fica quieta e mostra na
+janela o que diria. O tom muda pelo momento com velocidade e pausa (draft = coach; morrendo = mais devagar e
+com pausas; embalado = provocante). Frases fixas ficam salvas no cache_voz e tocam na hora.
+PC fraco? Se ela avisar que está lenta, use o Piper (mais leve, vozes masculinas): "voz_provedor": "piper" e
+"voz_neural": "pt_BR-faber-medium" (ou pt_BR-cadu-medium, pt_BR-jeff-medium). Ele também se instala sozinho.
+Voz online (a de antes): "voz_provedor": "edge" e "voz_neural": "pt-BR-ThalitaMultilingualNeural".
+Usa uma voz neural da Microsoft, bem natural (padrão antigo: "pt-BR-ThalitaMultilingualNeural"). Ela é multilíngue:
 fala português e lê os termos em inglês do jeito certo no meio da frase (lane, all-in, Draven, Kai'Sa).
 Precisa de internet e do pacote edge-tts, que o "iniciar.bat" instala sozinho. Frases repetidas ficam na pasta
 "cache_voz" e saem na hora. Se a voz falhar, ela NÃO troca sozinha: só usa um reserva que você autorizar em
