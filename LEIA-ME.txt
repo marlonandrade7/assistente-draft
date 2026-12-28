@@ -84,6 +84,11 @@ em qualquer caminho (inclusive na voz do Windows, que confere o nome antes de fa
 ESTILO ("voz_estilo"): "evelynn" (o seu agora) = a mesma voz feminina, mais grave e mais lenta, com falas de
 predadora ("Esse jogo tem cheiro de presa fácil. Vai de Vayne..."); ajuste fino em "voz_evelynn_velocidade"
 (-10% a -2%) e "voz_evelynn_tom" (-20Hz a -5Hz). "animada" volta à voz de coach animada (+10%, +15Hz).
+VOZ DINÂMICA ("voz_dinamica", ligada): a mesma voz muda o jeito com o momento. No draft, coach direta
+("Bana o Jhin, querido. Pegue sua Caitlyn e me mostre do que você é capaz"). Na partida, pelo seu placar:
+morrendo muito (2 mortes em 4 min, ou 3+ mortes a mais que abates) ou o time bem atrás -> calma e acolhedora,
+mais devagar ("Calma, respira fundo..."); embalado (abates + assistências bem acima das mortes) -> provocante.
+Só fala na virada de clima, uma frase curta, no máximo a cada 2 minutos; o resto das falas sai no tom do momento.
 Trocar a voz: no config.json, "voz_neural" ("pt-BR-ThalitaMultilingualNeural" ou "pt-BR-AntonioNeural", masculina).
 "voz_neural_velocidade" ajusta a velocidade ("+5%", "+15%"...). Deixe "voz_neural" vazio ("") pra usar a do Windows.
 Termos de jogo que a voz lia errado (engage, backline, frontline, teamfight...) são falados do jeito brasileiro

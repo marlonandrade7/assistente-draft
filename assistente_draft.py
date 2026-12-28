@@ -809,7 +809,8 @@ class Analise:
                     + dica + ["Já sabe jogar contra algum? Coloque em \"nao_banir\" no config.json."]))
                 if e["minha_acao"] == "ban" or (para and e["fase"] == "PLANNING"):
                     if para:
-                        frase = f"Já que você vai de {self.falar_nome(para)}, o melhor ban é {nomes[0]}"
+                        frase = fala_estilo(self.cfg, "ban_para", n=self.falar_nome(para), ban=nomes[0],
+                                            o_ban=cm.art(nomes[0]), sua=cm.art(self.falar_nome(para), "seu"))
                     else:
                         frase = f"Sugestão de ban: {nomes[0]}" + (f", {sug[0][1][0]}" if sug[0][1] else "")
                     out["falas"].append(("ban", frase, f"{para}-{sug[0][0]}"))
@@ -1133,10 +1134,32 @@ VOZ_EVELYNN_TOM = (-20, -5)     # (Hz)
 FALAS_ESTILO = {
     "animada": {"pick": "Bora de {n}", "pick_forte": "Confia, esse jogo é de {n}", "ok": "Pode travar {a} {n}",
                 "troca": "Opa, troca {a} {n}!", "vai_de": "Vai de {n}", "pronta": "Assistente pronta, bora jogar",
-                "comeco": "Partida começando. Tô de olho, boa sorte!"},
+                "comeco": "Partida começando. Tô de olho, boa sorte!",
+                "ban_para": "Já que você vai de {n}, o melhor ban é {ban}"},
     "evelynn": {"pick": "Hmm... hoje eu quero {n}", "pick_forte": "Esse jogo tem cheiro de presa fácil. Vai de {n}",
                 "ok": "Pode travar {a} {n}, querido", "troca": "Ah, não... larga {a} {n}.", "vai_de": "Vem de {n}",
-                "pronta": "Voltei. Vamos caçar?", "comeco": "Começou. Eles nem sabem o que vem aí."},
+                "pronta": "Voltei. Vamos caçar?", "comeco": "Começou. Eles nem sabem o que vem aí.",
+                "ban_para": "Bana {o_ban} {ban}, querido. Pegue {sua} {n} e me mostre do que você é capaz"},
+}
+
+
+# voz dinâmica: o MESMO timbre muda o jeito conforme o momento (velocidade %, tom Hz).
+# coach = draft (direta); provocante = você embalado; calma = morrendo muito ou atrás (acolhedora, devagar)
+HUMORES = {
+    "evelynn": {"coach": (-4, -8), "provocante": (-8, -14), "calma": (-14, -10)},
+    "animada": {"coach": (10, 15), "provocante": (12, 18), "calma": (0, 5)},
+}
+FALAS_HUMOR = {
+    "evelynn": {"calma": ["Calma, respira fundo. Vamos com calma pra ver o que fazer.",
+                          "Ei, tá tudo bem. Farma seguro perto da torre, o jogo ainda é longo.",
+                          "Respira, querido. Uma luta de cada vez, joga com o time agora."],
+                "provocante": ["Isso, querido. Eles já estão com medo de você.",
+                               "Tá embalado. Agora não solta mais a presa.",
+                               "Hmm, gostei. Continua assim que o jogo é seu."]},
+    "animada": {"calma": ["Calma, respira fundo. Vamos com calma pra ver o que fazer.",
+                          "Tá tudo bem. Farma seguro perto da torre, o jogo ainda é longo."],
+                "provocante": ["Tá voando! Eles já estão com medo de você.",
+                               "Embalou! Agora mantém a pressão."]},
 }
 
 
@@ -1303,6 +1326,10 @@ class Voz:
         fb = cfg.get("voz_fallback_autorizado")
         if isinstance(fb, dict) and fb.get("provedor") and fb.get("voz"):
             self.opcoes.append((str(fb["provedor"]).lower(), fb["voz"]))
+        # voz dinâmica: cada frase sai no humor do momento ("voz_dinamica": false = sempre o mesmo jeito)
+        self.estilo = "evelynn" if str(cfg.get("voz_estilo", "")).lower() == "evelynn" else "animada"
+        self.dinamica = cfg.get("voz_dinamica", True) and (animada or self.estilo == "evelynn")
+        self.humor = "coach"
         self.provedor = None
         self.neural = ""            # nome da voz em uso (vazio = sem voz)
         self.so_cache = False       # sem rede pra conferir/gerar: só toca o que já está salvo dessa voz
@@ -1463,7 +1490,14 @@ class Voz:
         except Exception:
             pass
 
-    def falar(self, texto, prioridade=2, validade=None):
+    def prosodia(self, humor):
+        """(velocidade, tom) da frase: o humor muda o jeito, o tempero do config vale pro 'coach'."""
+        if not self.dinamica or humor not in ("provocante", "calma"):
+            return self.vel_neural, self.tom
+        v, t = HUMORES[self.estilo][humor]
+        return f"{'+' if v >= 0 else ''}{v}%", f"{'+' if t >= 0 else ''}{t}Hz"
+
+    def falar(self, texto, prioridade=2, validade=None, humor=None):
         if not texto:
             return
         if not self.ativa:
@@ -1473,7 +1507,7 @@ class Voz:
             self._seq += 1
             seq = self._seq
         prazo = validade if validade is not None else (25 if prioridade <= 1 else 12)
-        self.fila.put((prioridade, seq, time.time() + prazo, texto))
+        self.fila.put((prioridade, seq, time.time() + prazo, texto, humor or self.humor))
         if prioridade <= 1 and (self.tocando_prio or 0) > 1:
             self._interromper = True   # alerta urgente corta a dica/frase normal que está saindo
 
@@ -1504,7 +1538,7 @@ class Voz:
         self.validar()
         self._limpar_cache()
         while True:
-            prio, _, prazo, texto = self.fila.get()
+            prio, _, prazo, texto, humor = self.fila.get()
             if not self.ativa:
                 continue
             if time.time() > prazo:
@@ -1514,13 +1548,13 @@ class Voz:
                 self._registrar(f"não falada (sem voz autorizada): {texto[:60]}")
                 continue
             try:
-                self._falar_agora(prio, prazo, self.pronuncia(texto))
+                self._falar_agora(prio, prazo, self.pronuncia(texto), humor)
             except Exception as e:  # nada aqui pode derrubar a fila
                 self._registrar(f"erro ao falar ({type(e).__name__}: {str(e)[:120]})")
 
-    def _arquivo(self, texto):
+    def _arquivo(self, texto, vel=None, tom=None):
         import hashlib
-        chave = f"v{VOZ_FORMATO_CACHE}|{self.provedor.nome}|{self.neural}|{self.vel_neural}|{self.tom}|{texto}"
+        chave = f"v{VOZ_FORMATO_CACHE}|{self.provedor.nome}|{self.neural}|{vel or self.vel_neural}|{tom or self.tom}|{texto}"
         return os.path.join(self.cache, hashlib.sha256(chave.encode("utf-8")).hexdigest()[:40] + ".mp3")
 
     @staticmethod
@@ -1534,7 +1568,8 @@ class Voz:
         except Exception:
             return False
 
-    def _falar_agora(self, prio, prazo, texto):
+    def _falar_agora(self, prio, prazo, texto, humor=None):
+        vel, tom = self.prosodia(humor)
         if voz_proibida(self.neural):   # última trava: nenhum caminho (reserva, cache, irmã) fala com ela
             self._registrar(f"recusada na hora de falar (voz proibida): {texto[:60]}")
             self.provedor, self.neural = None, ""
@@ -1542,7 +1577,7 @@ class Voz:
         if self.provedor.nome == "windows":
             return self._tocar_windows(prio, texto)
         os.makedirs(self.cache, exist_ok=True)
-        arq = self._arquivo(texto) if self.usar_cache else \
+        arq = self._arquivo(texto, vel, tom) if self.usar_cache else \
             os.path.join(self.cache, f"tmp_{os.getpid()}_{threading.get_ident()}.mp3")
         hit = self.usar_cache and self._mp3_ok(arq)
         if not hit and self.so_cache and time.time() - self.validado_em > 120:
@@ -1552,7 +1587,7 @@ class Voz:
             if self.provedor.nome == "windows":   # reserva autorizado
                 return self._tocar_windows(prio, texto)
             if self.usar_cache:
-                arq = self._arquivo(texto)
+                arq = self._arquivo(texto, vel, tom)
                 hit = self._mp3_ok(arq)
         if not hit and self.so_cache:
             self._registrar(f"não falada (sem rede e fora do cache): {texto[:60]}")
@@ -1565,7 +1600,7 @@ class Voz:
                     return
                 t0 = time.time()
                 try:
-                    self.provedor.sintetizar(texto, self.neural, self.vel_neural, self.tom, arq + ".tmp",
+                    self.provedor.sintetizar(texto, self.neural, vel, tom, arq + ".tmp",
                                              timeout=min(falta, 15))
                     os.replace(arq + ".tmp", arq)
                 except Exception as e:
@@ -2248,6 +2283,7 @@ def trabalhador(args, cfg, regras, saida, voz):
     relatorio = None
     aovivo = av.AoVivo(regras, analise)
     aovivo.cfg = cfg
+    av.FALAS_HUMOR_PADRAO = FALAS_HUMOR[voz.estilo]
     narrar = cfg.get("assistente_ao_vivo", False)          # narração da partida inteira (desligada)
     dicas_tempo = cfg.get("dicas_inicio_segundos", 180)     # runas/itens só são faladas no começo
     itens_meio = cfg.get("alertas_itens_meio_jogo", False)  # alertas de build depois do começo
@@ -2273,6 +2309,7 @@ def trabalhador(args, cfg, regras, saida, voz):
             if fase != "ChampSelect":
                 analise.aram = None   # a próxima seleção confere o modo de novo
             if fase == "ChampSelect":
+                voz.humor = "coach"   # draft: coach direta
                 relatorio, pendente = None, None
                 s = fonte.sessao()
                 if s:
@@ -2349,6 +2386,12 @@ def trabalhador(args, cfg, regras, saida, voz):
                         if voz_em_jogo:
                             for prio, frase in f_ouro:
                                 voz.falar(frase, prio)
+                    # voz dinâmica: o clima da partida muda o jeito da voz (calma / provocante); fala só na virada
+                    if voz.dinamica:
+                        humor, frase_h = aovivo.humor_do_jogo(dados, draft.get("campeao"))
+                        voz.humor = humor
+                        if voz_em_jogo and frase_h and not aram_agora:
+                            voz.falar(frase_h, 2, humor=humor)
                     if not inicio_falado:  # começo do jogo: lembra o ajuste de build do draft, uma vez
                         inicio_falado = True
                         if voz_em_jogo and draft.get("fala_build"):

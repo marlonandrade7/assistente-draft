@@ -196,6 +196,9 @@ def e_aram(dados):
 ORDEM_AMEACA = ("mergulho", "engage", "poke")
 
 
+FALAS_HUMOR_PADRAO = {}   # preenchido pelo assistente_draft (frases da voz dinâmica)
+
+
 class AoVivo:
     def __init__(self, regras, analise):
         self.analise = analise
@@ -258,6 +261,10 @@ class AoVivo:
         self.armadura_deles = 0    # itens de armadura fechados pelo time deles (muda o núcleo pra 'muitos tanques')
         self.ultimo_aviso_compra = 0
         self.ameaca_forte = None   # ficha de quem está carregando o time deles (pra dica de como jogar contra)
+        self.humor = "coach"       # voz dinâmica: coach -> calma (morrendo/atrás) ou provocante (embalado)
+        self.mortes_vistas = []    # quando cada morte sua foi vista (pra "morreu 2 vezes em 4 minutos")
+        self.falas_humor = 0
+        self.humor_lido = False    # 1ª leitura da partida (se abriu no meio do jogo, o passado não conta)
 
     def _registrar(self, t, texto):
         """Guarda o que o jogo mandou e o que a assistente falou em logs/partida_*.txt,
@@ -290,6 +297,40 @@ class AoVivo:
             return False
         self.cooldown[chave] = agora
         return True
+
+    def humor_do_jogo(self, dados, meu_campeao=None):
+        """Voz dinâmica: lê o seu placar (e o do time) e diz em que clima a voz deve estar.
+        Devolve (humor, frase curta ou None). Só fala na VIRADA de clima, com pausa de 2 min entre falas:
+        nada de narrar o jogo inteiro."""
+        eu = self._quem_sou(dados, meu_campeao)
+        if not eu:
+            return self.humor, None
+        t = (dados.get("gameData") or {}).get("gameTime", 0) or 0
+        sc = eu.get("scores") or {}
+        k, d, a = sc.get("kills", 0), sc.get("deaths", 0), sc.get("assists", 0)
+        while len(self.mortes_vistas) < d:   # abriu com o jogo rolando: mortes antigas não contam como recentes
+            self.mortes_vistas.append(t if self.humor_lido or t < 90 else -999)
+        self.humor_lido = True
+        recentes = sum(1 for x in self.mortes_vistas if t - x <= 240)
+        jogadores = dados.get("allPlayers", [])
+        nos = sum((j.get("scores") or {}).get("kills", 0) for j in jogadores if j.get("team") == eu.get("team"))
+        eles = sum((j.get("scores") or {}).get("kills", 0) for j in jogadores if j.get("team") != eu.get("team"))
+        if recentes >= 2 or d - k >= 3 or (eles - nos >= 8 and d >= k):
+            novo = "calma"
+        elif (k + a / 2) - d >= 4 or (k >= 3 and d == 0) or (nos - eles >= 8 and k >= d):
+            novo = "provocante"
+        elif self.humor != "coach" and abs((k + a / 2) - d) <= 1 and recentes == 0:
+            novo = "coach"         # jogo equilibrou: volta ao normal, sem falar nada
+        else:
+            novo = self.humor
+        if novo == self.humor:
+            return self.humor, None
+        self.humor = novo
+        if novo == "coach" or not self._pode("humor", 120):
+            return novo, None
+        frases = FALAS_HUMOR_PADRAO.get(novo) or []
+        self.falas_humor += 1
+        return novo, (frases[(self.falas_humor - 1) % len(frases)] if frases else None)
 
     def _quem_sou(self, dados, meu_campeao=None):
         jogadores = dados.get("allPlayers", [])
