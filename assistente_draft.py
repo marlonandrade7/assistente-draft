@@ -803,7 +803,7 @@ class Analise:
             sug = self.sugerir_ban(ja, para=para)
             if sug:
                 nomes = [self.match_nome(k) for k, m in sug]
-                titulo = (f"Ban pro {cm.art(self.match_nome(para), 'seu')} {self.match_nome(para)} (a escolha é sua)" if para
+                titulo = (f"Ban {cm.art(self.match_nome(para), 'pro')} {cm.art(self.match_nome(para), 'seu')} {self.match_nome(para)} (a escolha é sua)" if para
                           else "Sugestão de ban (a escolha é sua)")
                 dica = (["Trocou o hover? O ban muda junto."] if para else
                         ["Deixe seu campeão em hover no começo que eu ajusto o ban pra ele."]
