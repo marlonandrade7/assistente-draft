@@ -1323,8 +1323,14 @@ KOKORO_ARQS = {
                         "voices-v1.0.bin", 25_000_000),
 }
 PIPER_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/"
-# voz dinâmica na voz local (o Kokoro não tem controle de emoção): (velocidade, pausa entre frases em segundos)
-HUMORES_LOCAL = {"coach": (1.0, 0.2), "provocante": (0.92, 0.35), "calma": (0.85, 0.55)}
+# voz local estilo Evelynn (o Kokoro não tem controle de emoção): suave e confiante por velocidade, tom e pausa.
+# humor -> (velocidade final, pausa entre frases s, pausa na vírgula s, tom em semitons)
+# (pouco processamento soa mais humano: tom só um pouco mais grave, pausas curtas, entrada/saída suaves)
+HUMORES_LOCAL = {"coach": (0.92, 0.35, 0.18, -1.0),
+                 "provocante": (0.88, 0.40, 0.22, -1.5),
+                 "calma": (0.84, 0.50, 0.25, -0.5)}
+VOZ_LOCAL_VEL = (0.7, 1.1)     # "voz_local_velocidade" (multiplica a do humor)
+VOZ_LOCAL_TOM = (-4.0, 0.0)    # "voz_local_tom" (semitons somados ao do humor; negativo = mais grave)
 
 
 class _ProvedorLocal:
@@ -1345,17 +1351,45 @@ class _ProvedorLocal:
     def trecho(self, texto, velocidade):
         raise NotImplementedError
 
+    @staticmethod
+    def _grave(amostras, semitons):
+        """Abaixa o tom: estica o áudio (fica mais grave e mais lento; a velocidade já foi compensada)."""
+        import numpy as np
+        if not semitons:
+            return amostras
+        f = 2 ** (semitons / 12)
+        n = int(len(amostras) / f)
+        try:
+            from scipy.signal import resample
+            return resample(amostras, n).astype(np.float32)
+        except Exception:
+            return np.interp(np.arange(n) * f, np.arange(len(amostras)), amostras).astype(np.float32)
+
     def sintetizar(self, texto, voz, vel, tom, destino, timeout):
+        """vel = 'x<velocidade final>'; tom = 'p<pausa frase>|v<pausa vírgula>|t<semitons>'."""
         import numpy as np
         import soundfile as sf
         velocidade = float(str(vel).lstrip("x"))
-        pausa = float(str(tom).lstrip("p"))
-        partes = [p for p in re.split(r"(?<=[.!?…])\s+", texto.strip()) if p.strip()] or [texto]
+        par = {c[0]: float(c[1:]) for c in str(tom).split("|") if c[:1] in "pvt" and len(c) > 1}
+        pausa, virgula, semitons = par.get("p", 0.3), par.get("v", 0.0), par.get("t", 0.0)
+        f = 2 ** (semitons / 12)
+        # frase por frase e, dentro dela, vírgula por vírgula (a vírgula fica no trecho: entonação de "continua")
+        trechos = []
+        for frase in [p for p in re.split(r"(?<=[.!?…])\s+", texto.strip()) if p.strip()] or [texto]:
+            pedacos = [p for p in re.split(r"(?<=,)\s+", frase) if p.strip()] if virgula else [frase]
+            for i, p in enumerate(pedacos):
+                trechos.append((p, virgula if i < len(pedacos) - 1 else pausa))
         audio, sr = [], 24000
         with self._trava:
-            for p in partes:
-                amostras, sr = self.trecho(p, velocidade)
-                audio += [np.asarray(amostras, dtype=np.float32), np.zeros(int(sr * pausa), dtype=np.float32)]
+            for p, depois in trechos:
+                amostras, sr = self.trecho(p, max(0.5, min(2.0, velocidade / f)))
+                a = self._grave(np.asarray(amostras, dtype=np.float32), semitons)
+                n = min(len(a) // 4, int(sr * 0.012))   # entrada e saída suaves: sem "corte" entre os pedaços
+                if n:
+                    rampa = np.linspace(0, 1, n, dtype=np.float32)
+                    a[:n] *= rampa
+                    a[-n:] *= rampa[::-1]
+                audio += [a, np.zeros(int(sr * depois), dtype=np.float32)]
         sf.write(destino, np.concatenate(audio[:-1] or audio), sr, format="WAV")
 
 
@@ -1385,12 +1419,32 @@ class _ProvedorKokoro(_ProvedorLocal):
         pasta = os.path.join(PASTA, VOZ_LOCAL_PASTA)
         self.k = Kokoro(os.path.join(pasta, "kokoro-v1.0.onnx"), os.path.join(pasta, "voices-v1.0.bin"))
         self.voz = None
+        self.estilo_voz = None
+
+    # mistura opcional com outra voz do Kokoro pra deixar mais calorosa ("voz_local_mistura": {"af_heart": 0.25});
+    # a pronúncia continua em português (a mistura só muda o timbre)
+    mistura = {}
+
+    @property
+    def assinatura(self):
+        return "|".join(f"{k}:{v:.2f}" for k, v in sorted(self.mistura.items()))
+
+    def _estilo(self, voz):
+        if not self.mistura:
+            return voz
+        if self.estilo_voz is None:
+            total = min(0.5, sum(self.mistura.values()))
+            est = self.k.get_voice_style(voz) * (1 - total)
+            for outra, peso in self.mistura.items():
+                est = est + self.k.get_voice_style(outra) * (peso * total / sum(self.mistura.values()))
+            self.estilo_voz = est
+        return self.estilo_voz
 
     def vozes(self, timeout=10):
         return set(self.k.get_voices())
 
     def trecho(self, texto, velocidade):
-        return self.k.create(texto, voice=self.voz, speed=velocidade, lang="pt-br")
+        return self.k.create(texto, voice=self._estilo(self.voz), speed=velocidade, lang="pt-br")
 
     def sintetizar(self, texto, voz, vel, tom, destino, timeout):
         self.voz = voz
@@ -1559,6 +1613,16 @@ class Voz:
         self.estilo = "evelynn" if str(cfg.get("voz_estilo", "")).lower() == "evelynn" else "animada"
         self.dinamica = cfg.get("voz_dinamica", True) and (animada or self.estilo == "evelynn")
         self.humor = "coach"
+        # ajuste fino da voz local (Kokoro/Piper), dentro de faixas seguras
+        try:
+            self.local_vel = min(max(float(cfg.get("voz_local_velocidade", 1.0)), VOZ_LOCAL_VEL[0]), VOZ_LOCAL_VEL[1])
+            self.local_tom = min(max(float(cfg.get("voz_local_tom", 0.0)), VOZ_LOCAL_TOM[0]), VOZ_LOCAL_TOM[1])
+        except (TypeError, ValueError):
+            self.local_vel, self.local_tom = 1.0, 0.0
+        mist = cfg.get("voz_local_mistura") or {}
+        _ProvedorKokoro.mistura = {k: float(v) for k, v in mist.items()
+                                   if isinstance(v, (int, float)) and 0 < v <= 0.5 and not voz_proibida(k)} \
+            if isinstance(mist, dict) else {}
         self.provedor = None
         self.neural = ""            # nome da voz em uso (vazio = sem voz)
         self.so_cache = False       # sem rede pra conferir/gerar: só toca o que já está salvo dessa voz
@@ -1758,7 +1822,8 @@ class Voz:
              "Kha'Zix": "Kazíks", "Rengar": "Rêngar", "Lord Dominik": "Lórd Dóminik", "Thornmail": "Tórnmeil"}
     extra = {}
     # ajustes pra voz local (o Kokoro/Piper leem com o espeak do português): conferidos pelos fonemas
-    NOMES_LOCAL = {"flash": "fléch", "Miss Fortune": "Mis Fórtchun", "Kog'Maw": "Kóg Mau"}
+    NOMES_LOCAL = {"flash": "fléch", "Miss Fortune": "Mis Fórtchun", "Kog'Maw": "Kóg Mau",
+                   "Jhin": "Jin", "Caitlyn": "Keitlin", "Draven": "Dreiven"}
 
     extra_multi = {}
     # termos em inglês que a voz multilíngue lê errado no meio do português (ela leu "engage" como "angage").
@@ -1811,8 +1876,9 @@ class Voz:
         """(velocidade, tom) da frase: o humor muda o jeito, o tempero do config vale pro 'coach'.
         Na voz local (sem tom): ('x<velocidade>', 'p<pausa entre frases>')."""
         if self.provedor is not None and self.provedor.nome in ("kokoro", "piper"):
-            v, p = HUMORES_LOCAL.get(humor if self.dinamica else "coach", HUMORES_LOCAL["coach"])
-            return f"x{v:.2f}", f"p{p:.2f}"
+            v, p, vg, t = HUMORES_LOCAL.get(humor if self.dinamica else "coach", HUMORES_LOCAL["coach"])
+            v, t = v * self.local_vel, t + self.local_tom
+            return f"x{v:.2f}", f"p{p:.2f}|v{vg:.2f}|t{t:.1f}"
         if not self.dinamica or humor not in ("provocante", "calma"):
             return self.vel_neural, self.tom
         v, t = HUMORES[self.estilo][humor]
@@ -1878,7 +1944,8 @@ class Voz:
 
     def _arquivo(self, texto, vel=None, tom=None):
         import hashlib
-        chave = f"v{VOZ_FORMATO_CACHE}|{self.provedor.nome}|{self.neural}|{vel or self.vel_neural}|{tom or self.tom}|{texto}"
+        chave = (f"v{VOZ_FORMATO_CACHE}|{self.provedor.nome}|{self.neural}{getattr(self.provedor, 'assinatura', '')}"
+                 f"|{vel or self.vel_neural}|{tom or self.tom}|{texto}")
         return os.path.join(self.cache, hashlib.sha256(chave.encode("utf-8")).hexdigest()[:40]
                             + getattr(self.provedor, "ext", ".mp3"))
 
