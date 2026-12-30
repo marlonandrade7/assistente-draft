@@ -42,7 +42,9 @@ O QUE ELE FAZ
   de Tenacidade contra muito controle (a janela diz o que mudou e por quem). Clique numa e ela vai pro client: cria/atualiza a SUA página "Assistente: <campeão>" (nunca apaga as
   suas) e troca os feitiços mantendo o Flash na tecla que você usa. Sem espaço pra página nova, ela avisa
   (ou substitui a página atual com "runas_substituir_atual": true). "runas_auto": "travar" exporta a 1ª sozinha
-  quando você trava; "desligado" esconde. As páginas ficam em regras.json -> "runas" (a tarefa semanal atualiza).
+  quando você trava; "desligado" esconde. Quando os 10 campeões estão escolhidos, ela avisa uma vez ("Todo mundo
+  escolheu, querido. Hora da runa. Eu iria de Pressione o Ataque, com Dilacerar contra os tanques") e a seção
+  ganha "⏰ Hora da runa!": é a hora certa, com o time deles completo. As páginas ficam em regras.json -> "runas" (a tarefa semanal atualiza).
 - Sugere ban na sua vez de banir. Deixe o campeão que você quer jogar em hover no começo (planejamento): ela
   fala "Já que você vai de Kog'Maw, o melhor ban é X" e mostra 3 opções com o motivo (quem ganha a lane dele,
   quem te venceu de verdade no seu histórico, força no patch). Trocou o hover, o ban muda junto. Nunca sugere

@@ -1129,10 +1129,23 @@ class Analise:
                     linhas_r.append(f"[{n}] {o['nome']} + {FEITICOS.get(f1, f1)}/{FEITICOS.get(f2, f2)} — "
                                     + (o["porque"][0].upper() + o["porque"][1:] if o["porque"] else "boa no geral")
                                     + (f". {o['motivo_f']}." if o.get("motivo_f") else ""))
+                # todo mundo escolheu (os 10 campeões travados): agora o time deles está completo, hora da runa
+                meu_t = sessao.get("myTeam") or []
+                deles = sessao.get("theirTeam") or []
+                todos = bool(meu_t) and bool(deles) and all(m.get("championId") for m in meu_t + deles)
+                if todos:
+                    o1 = ops[0]
+                    frase = fala_estilo(self.cfg, "hora_runa", n=o1["nome"])
+                    if o1.get("ajustes"):   # na voz, sem a lista de nomes
+                        frase += ", com " + re.sub(r"\s*\(.*?\)", "", o1["ajustes"][0])
+                    elif o1["porque"]:
+                        frase += ": " + re.sub(r"\s*\(.*?\)", "", o1["porque"])
+                    out["falas"].append(("runa_hora", frase, f"runa-{alvo}"))
                 aj_txt = next((o["ajustes"] for o in ops if o.get("ajustes")), [])
                 if aj_txt:   # a mesma adaptação vale pras páginas que aceitam
                     linhas_r.append("Adaptadas pro time deles: " + "; ".join(aj_txt) + ".")
-                out["secoes"].append((f"Runas pra {self.nome(alvo)} — clique pra exportar", linhas_r))
+                out["secoes"].append(((f"⏰ Hora da runa! " if todos else "")
+                                      + f"Runas pra {self.nome(alvo)} — clique pra exportar", linhas_r))
                 out["runas_opcoes"] = ops
                 out["runas_champ"] = self.perfis[alvo]["nome"]
 
@@ -1365,6 +1378,7 @@ FALAS_ESTILO = {
                 "ban_para": "Já que você vai de {n}, o melhor ban é {ban}",
                 "duas": "Duas boas: {n1} ou {n2}. Eu iria de {n1}",
                 "runas_ok": "Runas prontas: {txt}",
+                "hora_runa": "Todo mundo escolheu! Hora de escolher a runa. Eu iria de {n}",
                 "runas_erro": "Não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Sugestão de ban: {ban}",
                 "certo": "Isso! {N} é a melhor aqui",
@@ -1376,6 +1390,7 @@ FALAS_ESTILO = {
                 "ban_para": "Bana {o_ban} {ban}, querido. Pegue {sua} {n} e me mostre do que você é capaz",
                 "duas": "Hmm... {n1} ou {n2}? Eu iria de {n1}",
                 "runas_ok": "Prontinho, querido. Runas de {txt}",
+                "hora_runa": "Todo mundo escolheu, querido. Hora da runa. Eu iria de {n}",
                 "runas_erro": "Hmm, não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Bana {o_ban} {ban}, querido",
                 "certo": "Hmm, boa escolha, querido. {N} é a melhor aqui",
