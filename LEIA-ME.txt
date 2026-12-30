@@ -37,7 +37,9 @@ O QUE ELE FAZ
 - RUNAS E FEITIÇOS: com um campeão do seu pool em hover, clicado ou travado, a janela mostra 2-3 páginas de runa
   boas pra ele, já ordenadas pra AQUELE jogo (lane difícil -> Agilidade nos Pés; muito tanque -> Ritmo Fatal; time
   deles frágil -> dano rápido), com os feitiços (Curar; Barreira contra assassinos; Purificar contra muito
-  controle). Clique numa e ela vai pro client: cria/atualiza a SUA página "Assistente: <campeão>" (nunca apaga as
+  controle). As runas menores se adaptam aos campeões deles: Dilacerar contra 2+ tanques, Último Esforço contra
+  quem mergulha em você, Osso Revestido contra dano explosivo/engage, Ventos Revigorantes contra poke e fragmento
+  de Tenacidade contra muito controle (a janela diz o que mudou e por quem). Clique numa e ela vai pro client: cria/atualiza a SUA página "Assistente: <campeão>" (nunca apaga as
   suas) e troca os feitiços mantendo o Flash na tecla que você usa. Sem espaço pra página nova, ela avisa
   (ou substitui a página atual com "runas_substituir_atual": true). "runas_auto": "travar" exporta a 1ª sozinha
   quando você trava; "desligado" esconde. As páginas ficam em regras.json -> "runas" (a tarefa semanal atualiza).

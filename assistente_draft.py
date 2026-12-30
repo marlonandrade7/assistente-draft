@@ -328,6 +328,62 @@ ROTAS = {"top": "topo", "jungle": "selva", "middle": "meio", "bottom": "atirador
 FEITICOS = {4: "Flash", 7: "Curar", 21: "Barreira", 1: "Purificar", 3: "Exaustão", 14: "Incendiar", 6: "Fantasma"}
 
 
+# runas menores e fragmentos que mudam conforme o time deles (códigos das runas)
+GOLPE, DILACERAR, ULTIMO_ESFORCO = 8014, 8017, 8299
+OSSO, VENTOS, CRESCIMENTO = 8473, 8444, 8451
+FRAG_VIDA, FRAG_TENACIDADE = 5011, 5013
+NOMES_RUNA = {GOLPE: "Golpe de Misericórdia", DILACERAR: "Dilacerar", ULTIMO_ESFORCO: "Último Esforço",
+              OSSO: "Osso Revestido", VENTOS: "Ventos Revigorantes", CRESCIMENTO: "Crescimento Excessivo",
+              FRAG_TENACIDADE: "fragmento de Tenacidade"}
+
+
+def ajustes_contra(analise, ini, ini_inf):
+    """O que o time deles pede nas runas menores. Devolve {"linha3": código, "secundaria": [2 códigos] ou None,
+    "frag3": código} e as explicações com os nomes dos campeões deles."""
+    nomes = ini.get("nomes", {})
+    tanques, assassinos = nomes.get("tanque", []), nomes.get("mergulho", [])
+    engage = [i["nome"] for i in ini_inf if i["chave"] in analise.GANCHO]
+    poke = [i["nome"] for i in ini_inf if i["chave"] in analise.POKE_SUP] + \
+        [n for n in nomes.get("poke", []) if n not in [i["nome"] for i in ini_inf if i["chave"] in analise.POKE_SUP]]
+    cc_total = sum(i.get("cc", 1) for i in ini_inf)
+    aj, notas = {}, []
+    # 3ª runa da Precisão: tanque pede Dilacerar; mergulho em você pede Último Esforço; o resto, Golpe de Misericórdia
+    if len(tanques) >= 2:
+        aj["linha3"] = DILACERAR
+        notas.append(f"Dilacerar contra os tanques ({', '.join(tanques[:2])})")
+    elif len(assassinos) >= 2:
+        aj["linha3"] = ULTIMO_ESFORCO
+        notas.append(f"Último Esforço contra quem mergulha em você ({', '.join(assassinos[:2])})")
+    # secundária de Determinação: dano explosivo em você pede Osso Revestido; poke pede Ventos Revigorantes
+    if len(assassinos) >= 2 or (engage and len(assassinos) >= 1):
+        aj["secundaria"] = [OSSO, CRESCIMENTO]
+        notas.append(f"Osso Revestido contra o dano explosivo ({', '.join((assassinos + engage)[:2])})")
+    elif len(poke) >= 2:
+        aj["secundaria"] = [VENTOS, CRESCIMENTO]
+        notas.append(f"Ventos Revigorantes contra o poke ({', '.join(poke[:2])})")
+    # fragmento: muito controle pede Tenacidade
+    if cc_total >= 11:
+        aj["frag3"] = FRAG_TENACIDADE
+        notas.append("fragmento de Tenacidade contra tanto controle")
+    return aj, notas
+
+
+def adaptar_pagina(pg, aj):
+    """Cópia da página com os ajustes do time deles (só onde a página permite)."""
+    perks, sub = list(pg["perks"]), pg["secundaria"]
+    trocou = False
+    if aj.get("linha3") and pg["primaria"] == 8000 and perks[3] in (GOLPE, DILACERAR, ULTIMO_ESFORCO) \
+            and perks[3] != aj["linha3"]:
+        perks[3], trocou = aj["linha3"], True
+    # troca a secundária pra Determinação só se a página já usa uma secundária "de suporte" (não a da Dominação
+    # de quem precisa dela pro dano, nem a Precisão das páginas de Chuva de Lâminas/Primeiro Ataque)
+    if aj.get("secundaria") and pg["primaria"] == 8000 and sub in (8300, 8400) and perks[4:6] != aj["secundaria"]:
+        perks[4:6], sub, trocou = aj["secundaria"], 8400, True
+    if aj.get("frag3") and perks[8] != aj["frag3"]:
+        perks[8], trocou = aj["frag3"], True
+    return dict(pg, perks=perks, secundaria=sub, adaptada=trocou)
+
+
 def opcoes_runas(analise, chave, ini, adcs_ini, ini_inf):
     """Páginas de runa do regras.json -> "runas" pra esse campeão, ordenadas pra ESSE jogo.
     Devolve [{"nome", "pagina", "feiticos", "porque", "pts"}] (até 3)."""
@@ -349,6 +405,7 @@ def opcoes_runas(analise, chave, ini, adcs_ini, ini_inf):
         feit, motivo_f = [4, 1], "Purificar contra tanto controle"
     else:
         feit, motivo_f = [4, 7], None
+    aj, notas = ajustes_contra(analise, ini, ini_inf)
     res = []
     for pg in paginas:
         q = set(pg.get("quando", []))
@@ -377,9 +434,11 @@ def opcoes_runas(analise, chave, ini, adcs_ini, ini_inf):
         porque = "; ".join(motivos[:2]) or pg.get("porque", "")
         if pg.get("wr"):
             porque += f" ({str(pg['wr']).replace('.', ',')}% de vitória)"
-        res.append({"nome": pg["nome"], "pagina": pg, "feiticos": pg.get("feiticos") or feit,
+        res.append({"nome": pg["nome"], "pagina": adaptar_pagina(pg, aj), "feiticos": pg.get("feiticos") or feit,
                     "motivo_f": motivo_f if not pg.get("feiticos") else None, "porque": porque, "pts": pts})
     res.sort(key=lambda r: -r["pts"])
+    for r in res:
+        r["ajustes"] = notas if r["pagina"].get("adaptada") else []
     return res[:3]
 
 
@@ -1070,6 +1129,9 @@ class Analise:
                     linhas_r.append(f"[{n}] {o['nome']} + {FEITICOS.get(f1, f1)}/{FEITICOS.get(f2, f2)} — "
                                     + (o["porque"][0].upper() + o["porque"][1:] if o["porque"] else "boa no geral")
                                     + (f". {o['motivo_f']}." if o.get("motivo_f") else ""))
+                aj_txt = next((o["ajustes"] for o in ops if o.get("ajustes")), [])
+                if aj_txt:   # a mesma adaptação vale pras páginas que aceitam
+                    linhas_r.append("Adaptadas pro time deles: " + "; ".join(aj_txt) + ".")
                 out["secoes"].append((f"Runas pra {self.nome(alvo)} — clique pra exportar", linhas_r))
                 out["runas_opcoes"] = ops
                 out["runas_champ"] = self.perfis[alvo]["nome"]
