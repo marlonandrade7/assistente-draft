@@ -34,6 +34,13 @@ O QUE ELE FAZ
   inteiro (os 2 mais perigosos são falados), sem dragão/Barão, sentinela ou "volta pra base". No fim, um
   resumo curto (dano, mortes e participação comparados com o seu time); não entra no histórico do coach.
   Força dos campeões em regras.json -> "meta_aram". Pra testar: python assistente_draft.py --simular --aram
+- RUNAS E FEITIÇOS: com um campeão do seu pool em hover, clicado ou travado, a janela mostra 2-3 páginas de runa
+  boas pra ele, já ordenadas pra AQUELE jogo (lane difícil -> Agilidade nos Pés; muito tanque -> Ritmo Fatal; time
+  deles frágil -> dano rápido), com os feitiços (Curar; Barreira contra assassinos; Purificar contra muito
+  controle). Clique numa e ela vai pro client: cria/atualiza a SUA página "Assistente: <campeão>" (nunca apaga as
+  suas) e troca os feitiços mantendo o Flash na tecla que você usa. Sem espaço pra página nova, ela avisa
+  (ou substitui a página atual com "runas_substituir_atual": true). "runas_auto": "travar" exporta a 1ª sozinha
+  quando você trava; "desligado" esconde. As páginas ficam em regras.json -> "runas" (a tarefa semanal atualiza).
 - Sugere ban na sua vez de banir. Deixe o campeão que você quer jogar em hover no começo (planejamento): ela
   fala "Já que você vai de Kog'Maw, o melhor ban é X" e mostra 3 opções com o motivo (quem ganha a lane dele,
   quem te venceu de verdade no seu histórico, força no patch). Trocou o hover, o ban muda junto. Nunca sugere

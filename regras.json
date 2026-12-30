@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-24",
+ "versao": "2026-12-29",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -2386,6 +2386,323 @@
    "Use a Marca (bola de neve) pra entrar junto com o time, nunca sozinho.",
    "Poke ganha ARAM: se o time cutucar mais, não force a luta, desgaste antes.",
    "Lute perto das suas torres quando estiver atrás; a luta é o tempo todo, então não fique com vida baixa na frente."
+  ]
+ },
+ "runas": {
+  "_sobre": "Páginas de runa boas de cada ADC do seu pool (códigos das runas, na ordem: 4 da principal, 2 da secundária, 3 fragmentos). O assistente ordena pro jogo pelo 'quando' (padrao, lane_forte, seguro, anti_tanque, burst) e mostra na janela; você clica e ele exporta. 'wr' = taxa de vitória da página no patch (a tarefa semanal preenche; vazio = sem dado). Feitiços: Curar por padrão, Barreira contra assassinos, Purificar contra muito controle.",
+  "_patch": "26.24",
+  "Caitlyn": [
+   {
+    "nome": "Pressione o Ataque",
+    "quando": [
+     "padrao",
+     "lane_forte",
+     "burst"
+    ],
+    "primaria": 8000,
+    "secundaria": 8300,
+    "perks": [
+     8005,
+     9111,
+     9104,
+     8014,
+     8304,
+     8345,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "dano forte de lane, pune troca curta",
+    "wr": null
+   },
+   {
+    "nome": "Agilidade nos Pés",
+    "quando": [
+     "seguro"
+    ],
+    "primaria": 8000,
+    "secundaria": 8400,
+    "perks": [
+     8021,
+     9111,
+     9104,
+     8299,
+     8444,
+     8451,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "cura e velocidade pra sobreviver a lane difícil",
+    "wr": null
+   },
+   {
+    "nome": "Ritmo Fatal",
+    "quando": [
+     "anti_tanque"
+    ],
+    "primaria": 8000,
+    "secundaria": 8300,
+    "perks": [
+     8008,
+     9111,
+     9104,
+     8017,
+     8304,
+     8345,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "luta longa contra tanque",
+    "wr": null
+   }
+  ],
+  "Vayne": [
+   {
+    "nome": "Ritmo Fatal",
+    "quando": [
+     "padrao",
+     "anti_tanque"
+    ],
+    "primaria": 8000,
+    "secundaria": 8400,
+    "perks": [
+     8008,
+     9111,
+     9104,
+     8299,
+     8444,
+     8451,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "a runa principal da Vayne, escala nas lutas longas",
+    "wr": null
+   },
+   {
+    "nome": "Agilidade nos Pés",
+    "quando": [
+     "seguro"
+    ],
+    "primaria": 8000,
+    "secundaria": 8400,
+    "perks": [
+     8021,
+     9111,
+     9104,
+     8299,
+     8444,
+     8451,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "sobrevive à lane difícil até escalar",
+    "wr": null
+   },
+   {
+    "nome": "Pressione o Ataque",
+    "quando": [
+     "lane_forte",
+     "burst"
+    ],
+    "primaria": 8000,
+    "secundaria": 8100,
+    "perks": [
+     8005,
+     9111,
+     9104,
+     8014,
+     8139,
+     8135,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "explode alvo frágil com o anel de prata",
+    "wr": null
+   }
+  ],
+  "Twitch": [
+   {
+    "nome": "Ritmo Fatal",
+    "quando": [
+     "padrao",
+     "anti_tanque"
+    ],
+    "primaria": 8000,
+    "secundaria": 8100,
+    "perks": [
+     8008,
+     9111,
+     9104,
+     8017,
+     8139,
+     8135,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "DPS máximo nas lutas",
+    "wr": null
+   },
+   {
+    "nome": "Chuva de Lâminas",
+    "quando": [
+     "burst",
+     "lane_forte"
+    ],
+    "primaria": 8100,
+    "secundaria": 8000,
+    "perks": [
+     9923,
+     8139,
+     8140,
+     8135,
+     9111,
+     8014,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "emboscada com dano rápido no início",
+    "wr": null
+   }
+  ],
+  "Kai'Sa": [
+   {
+    "nome": "Pressione o Ataque",
+    "quando": [
+     "padrao",
+     "lane_forte"
+    ],
+    "primaria": 8000,
+    "secundaria": 8100,
+    "perks": [
+     8005,
+     9111,
+     9104,
+     8014,
+     8139,
+     8135,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "dano de lane e de combo",
+    "wr": null
+   },
+   {
+    "nome": "Chuva de Lâminas",
+    "quando": [
+     "burst"
+    ],
+    "primaria": 8100,
+    "secundaria": 8000,
+    "perks": [
+     9923,
+     8139,
+     8140,
+     8135,
+     9111,
+     8014,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "entra e mata alvo frágil",
+    "wr": null
+   },
+   {
+    "nome": "Ritmo Fatal",
+    "quando": [
+     "anti_tanque"
+    ],
+    "primaria": 8000,
+    "secundaria": 8100,
+    "perks": [
+     8008,
+     9111,
+     9104,
+     8017,
+     8139,
+     8135,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "luta longa contra tanque",
+    "wr": null
+   }
+  ],
+  "Ashe": [
+   {
+    "nome": "Ritmo Fatal",
+    "quando": [
+     "padrao",
+     "anti_tanque"
+    ],
+    "primaria": 8000,
+    "secundaria": 8300,
+    "perks": [
+     8008,
+     9111,
+     9104,
+     8014,
+     8304,
+     8345,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "o padrão da Ashe, bom nas lutas",
+    "wr": null
+   },
+   {
+    "nome": "Primeiro Ataque",
+    "quando": [
+     "lane_forte",
+     "burst"
+    ],
+    "primaria": 8300,
+    "secundaria": 8000,
+    "perks": [
+     8369,
+     8304,
+     8345,
+     8347,
+     9111,
+     8014,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "ouro extra e dano de poke na lane",
+    "wr": null
+   },
+   {
+    "nome": "Agilidade nos Pés",
+    "quando": [
+     "seguro"
+    ],
+    "primaria": 8000,
+    "secundaria": 8400,
+    "perks": [
+     8021,
+     9111,
+     9104,
+     8299,
+     8444,
+     8451,
+     5005,
+     5008,
+     5011
+    ],
+    "porque": "sobrevive à lane difícil",
+    "wr": null
+   }
   ]
  }
 }

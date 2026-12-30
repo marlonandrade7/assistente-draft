@@ -242,6 +242,15 @@ class ClientLoL:
                 return None
             raise
 
+    def enviar(self, metodo, caminho, dados=None):
+        """POST/PUT/PATCH/DELETE no client (só usado quando VOCÊ pede: exportar runas e feitiços)."""
+        corpo = json.dumps(dados).encode("utf-8") if dados is not None else None
+        req = urllib.request.Request(self.base + caminho, data=corpo, method=metodo,
+                                     headers={"Authorization": self.auth, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, context=self.ctx, timeout=6) as r:
+            txt = r.read().decode("utf-8")
+            return json.loads(txt) if txt.strip() else None
+
     # dados de campeão vêm do próprio client, então acompanham o patch sozinhos
     def campeoes(self):
         if self.resumo is None:
@@ -313,6 +322,119 @@ class ClientLoL:
 FILAS_ARAM = {450, 720, 2400}   # ARAM, ARAM do Clash, ARAM: Caos (Mayhem)
 NOTA_TXT = {5: "S", 4: "A", 3: "B", 2: "C", 1: "D"}
 ROTAS = {"top": "topo", "jungle": "selva", "middle": "meio", "bottom": "atirador", "utility": "suporte"}
+
+
+# ---------------------------------------------------------------- runas e feitiços (lista na tela, você escolhe)
+FEITICOS = {4: "Flash", 7: "Curar", 21: "Barreira", 1: "Purificar", 3: "Exaustão", 14: "Incendiar", 6: "Fantasma"}
+
+
+def opcoes_runas(analise, chave, ini, adcs_ini, ini_inf):
+    """Páginas de runa do regras.json -> "runas" pra esse campeão, ordenadas pra ESSE jogo.
+    Devolve [{"nome", "pagina", "feiticos", "porque", "pts"}] (até 3)."""
+    p = analise.perfis.get(chave)
+    paginas = ((analise.r.get("runas") or {}).get(p["nome"]) if p else None) or []
+    if not paginas:
+        return []
+    m = analise.match.get(chave, {})
+    pes = analise.pessoal.get(chave, {})
+    ganha = any(a["chave"] in m.get("ganha", ()) or a["chave"] in pes.get("bom_contra", ()) for a in adcs_ini)
+    perde = any(a["chave"] in m.get("perde", ()) or a["chave"] in pes.get("perde", ()) for a in adcs_ini)
+    engage = [i["nome"] for i in ini_inf if i["chave"] in analise.GANCHO]
+    poke = [i["nome"] for i in ini_inf if i["chave"] in analise.POKE_SUP]
+    # feitiços pro jogo: Curar é o padrão; Barreira contra assassinos; Purificar contra muito controle
+    cc_total = sum(i.get("cc", 1) for i in ini_inf)
+    if ini.get("mergulho", 0) >= 2:
+        feit, motivo_f = [4, 21], "Barreira contra os assassinos deles"
+    elif cc_total >= 11 and "hipercarry" in (p.get("tags") or []):
+        feit, motivo_f = [4, 1], "Purificar contra tanto controle"
+    else:
+        feit, motivo_f = [4, 7], None
+    res = []
+    for pg in paginas:
+        q = set(pg.get("quando", []))
+        pts, motivos = 0.0, []
+        if "padrao" in q:
+            pts += 1
+        if pg.get("wr"):
+            pts += (pg["wr"] - 50) * 0.5
+        if "lane_forte" in q and ganha:
+            pts += 2
+            motivos.append("você ganha essa lane: pune cedo")
+        if "seguro" in q and (perde or engage):
+            pts += 2.5
+            motivos.append("lane difícil: aguenta" + (f" o engage de {engage[0]}" if engage else " a pressão"))
+        if "seguro" in q and poke:
+            pts += 1
+            motivos.append(f"recupera vida contra o poke de {poke[0]}")
+        if "anti_tanque" in q and ini.get("tanque", 0) >= 2:
+            pts += 2.5
+            motivos.append("luta longa contra os tanques deles")
+        if "burst" in q and ini.get("tanque", 0) <= 1 and ini_inf:
+            pts += 1.5
+            motivos.append("time deles é frágil: dano rápido")
+        if "seguro" in q and not (perde or engage or poke):
+            pts -= 1
+        porque = "; ".join(motivos[:2]) or pg.get("porque", "")
+        if pg.get("wr"):
+            porque += f" ({str(pg['wr']).replace('.', ',')}% de vitória)"
+        res.append({"nome": pg["nome"], "pagina": pg, "feiticos": pg.get("feiticos") or feit,
+                    "motivo_f": motivo_f if not pg.get("feiticos") else None, "porque": porque, "pts": pts})
+    res.sort(key=lambda r: -r["pts"])
+    return res[:3]
+
+
+def exportar_runas(fonte, opcao, nome_champ, cfg):
+    """Cria (ou atualiza) a SUA página "Assistente" no client e coloca os feitiços. Nunca apaga páginas suas;
+    sem espaço, só substitui a página atual se "runas_substituir_atual": true. Devolve (ok, mensagem)."""
+    pg = opcao["pagina"]
+    perks = [int(x) for x in pg["perks"]]
+    prim, sub = int(pg["primaria"]), int(pg["secundaria"])
+    # confere as runas com o próprio client (patch novo pode ter mudado alguma)
+    try:
+        estilos = {e["id"]: {pk for slot in e.get("slots", []) for pk in slot.get("perks", [])}
+                   for e in (fonte.get("/lol-perks/v1/styles") or [])}
+    except Exception:
+        estilos = {}
+    if estilos:
+        ruins = [x for x in perks[:4] if x not in estilos.get(prim, set())] + \
+                [x for x in perks[4:6] if x not in estilos.get(sub, set())]
+        if ruins:
+            return False, f"a página {pg['nome']} ficou desatualizada no patch (runas {ruins}); não exportei"
+    dados = {"name": f"Assistente: {nome_champ}"[:25], "primaryStyleId": prim, "subStyleId": sub,
+             "selectedPerkIds": perks, "current": True}
+    try:
+        paginas = fonte.get("/lol-perks/v1/pages") or []
+        minhas = [x for x in paginas if str(x.get("name", "")).startswith("Assistente") and x.get("isDeletable")]
+        if minhas:
+            fonte.enviar("DELETE", f"/lol-perks/v1/pages/{minhas[0]['id']}")
+            paginas = [x for x in paginas if x.get("id") != minhas[0]["id"]]
+        livres = ((fonte.get("/lol-perks/v1/inventory") or {}).get("ownedPageCount", 0)
+                  - sum(1 for x in paginas if x.get("isDeletable")))
+        if livres > 0 or minhas:
+            fonte.enviar("POST", "/lol-perks/v1/pages", dados)
+        elif cfg.get("runas_substituir_atual", False):
+            atual = next((x for x in paginas if x.get("current") and x.get("isEditable")), None)
+            if not atual:
+                return False, "sem espaço pra página nova e a página atual não pode ser editada"
+            fonte.enviar("PUT", f"/lol-perks/v1/pages/{atual['id']}", dict(dados, id=atual["id"]))
+        else:
+            return False, ("sem espaço pra página nova: apague uma página de runas ou coloque "
+                           "\"runas_substituir_atual\": true no config.json")
+    except Exception as e:
+        return False, f"o client recusou a página de runas ({type(e).__name__})"
+    # feitiços: mantém o Flash na tecla em que você já usa
+    f1, f2 = opcao["feiticos"]
+    try:
+        eu = next((m for m in (fonte.get("/lol-champ-select/v1/session") or {}).get("myTeam", [])
+                   if m.get("cellId") == (fonte.get("/lol-champ-select/v1/session") or {}).get("localPlayerCellId")), {})
+        flash_no_f = eu.get("spell2Id") == 4 or (eu.get("spell1Id") != 4 and
+                                                 str(cfg.get("flash_na_tecla", "F")).upper() == "F")
+        a, b = (f2, f1) if flash_no_f and f1 == 4 else (f1, f2)
+        fonte.enviar("PATCH", "/lol-champ-select/v1/session/my-selection", {"spell1Id": a, "spell2Id": b})
+        feit_txt = f"{FEITICOS.get(f1, f1)} e {FEITICOS.get(f2, f2)}"
+    except Exception:
+        feit_txt = None
+    return True, f"{pg['nome']}" + (f", com {feit_txt}" if feit_txt else " (os feitiços não deu pra trocar)")
 
 
 # ---------------------------------------------------------------- análise
@@ -936,6 +1058,22 @@ class Analise:
         else:
             self.escolha_tela = None   # travou: o clique da tela não vale mais
 
+        # runas e feitiços pro campeão escolhido (hover, clique na tela ou travado): lista clicável -> exporta
+        alvo = minha["chave"] if minha and minha["chave"] in self.perfis else \
+            (self.escolha_tela if self.escolha_tela in self.perfis and not e["travado"] else None)
+        if alvo and self.cfg.get("runas_auto", "clique") != "desligado":
+            ops = opcoes_runas(self, alvo, ini, adcs_ini, ini_inf)
+            if ops:
+                linhas_r = []
+                for n, o in enumerate(ops, 1):
+                    f1, f2 = o["feiticos"]
+                    linhas_r.append(f"[{n}] {o['nome']} + {FEITICOS.get(f1, f1)}/{FEITICOS.get(f2, f2)} — "
+                                    + (o["porque"][0].upper() + o["porque"][1:] if o["porque"] else "boa no geral")
+                                    + (f". {o['motivo_f']}." if o.get("motivo_f") else ""))
+                out["secoes"].append((f"Runas pra {self.nome(alvo)} — clique pra exportar", linhas_r))
+                out["runas_opcoes"] = ops
+                out["runas_champ"] = self.perfis[alvo]["nome"]
+
         # composição inimiga
         if ini_inf:
             linhas = []
@@ -1164,6 +1302,8 @@ FALAS_ESTILO = {
                 "comeco": "Partida começando. Tô de olho, boa sorte!",
                 "ban_para": "Já que você vai de {n}, o melhor ban é {ban}",
                 "duas": "Duas boas: {n1} ou {n2}. Eu iria de {n1}",
+                "runas_ok": "Runas prontas: {txt}",
+                "runas_erro": "Não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Sugestão de ban: {ban}",
                 "certo": "Isso! {N} é a melhor aqui",
                 "duvida": "Tem certeza? {A} {n} dá, mas {alt} é melhor nesse jogo",
@@ -1173,6 +1313,8 @@ FALAS_ESTILO = {
                 "pronta": "Voltei. Vamos caçar?", "comeco": "Começou. Eles nem sabem o que vem aí.",
                 "ban_para": "Bana {o_ban} {ban}, querido. Pegue {sua} {n} e me mostre do que você é capaz",
                 "duas": "Hmm... {n1} ou {n2}? Eu iria de {n1}",
+                "runas_ok": "Prontinho, querido. Runas de {txt}",
+                "runas_erro": "Hmm, não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Bana {o_ban} {ban}, querido",
                 "certo": "Hmm, boa escolha, querido. {N} é a melhor aqui",
                 "duvida": "Hmm... tem certeza? {A} {n} dá, mas {alt} é melhor nesse jogo",
@@ -2144,6 +2286,13 @@ class Simulador:
     def e_aram(self):
         return Simulador.aram
 
+    # runas na simulação: finge o client (não mexe em nada de verdade)
+    def get(self, caminho):
+        return {"/lol-perks/v1/pages": [], "/lol-perks/v1/inventory": {"ownedPageCount": 2}}.get(caminho)
+
+    def enviar(self, metodo, caminho, dados=None):
+        print("[simulação] exportaria:", metodo, caminho, json.dumps(dados, ensure_ascii=False) if dados else "")
+
     def __init__(self):
         self.t0 = time.time()
 
@@ -2371,6 +2520,8 @@ class Janela:
         self.nome_campeao = lambda chave: chave           # 'kogmaw' -> "Kog'Maw" (o main troca)
         self.clicado = None                               # opção de pick clicada na tela
         self.pedido_escolha = queue.Queue()               # clique numa opção -> trabalhador
+        self.runa_clicada = None                          # página de runa clicada (exportada)
+        self.pedido_runa = queue.Queue()                  # clique numa página de runa -> trabalhador
         self.trocar_aba("Agora")
 
     # --- abas
@@ -2589,6 +2740,8 @@ class Janela:
         self.agora = (fase, secoes)
         if not any(" — clique pra escolher" in t for t, _ in secoes):
             self.clicado = None   # saiu da escolha (travou ou a seleção acabou)
+        if not any(" — clique pra exportar" in t for t, _ in secoes):
+            self.runa_clicada = None
         if self.aba == "Agora":
             self._desenhar(fase, secoes)
 
@@ -2613,6 +2766,24 @@ class Janela:
         self.botoes_opcao = []
         for titulo, linhas in secoes:
             self.txt.insert("end", titulo + "\n", "h")
+            if " — clique pra exportar" in titulo and self.aba == "Agora":
+                for l in linhas:   # páginas de runa viram botões: clicar = exportar pro client
+                    m_ = re.match(r"\[(\d+)\]", str(l))
+                    if not m_:   # recado (exportei / não exportei): texto normal
+                        self.txt.insert("end", "• " + str(l) + "\n")
+                        continue
+                    idx = int(m_.group(1))
+                    marcado = idx == self.runa_clicada
+                    b = self.tk.Button(self.txt, text=str(l)[len(m_.group(0)) + 1 if m_ else 0:],
+                                       command=lambda i=idx: self.exportar_runa(i), bd=0, anchor="w", justify="left",
+                                       wraplength=340, padx=6, pady=3, cursor="hand2",
+                                       font=("Segoe UI", 9, "bold" if marcado else "normal"),
+                                       bg="#123a2a" if marcado else "#1f2836", fg="#7fe0b0" if marcado else "#dfe6ee",
+                                       activebackground="#34425a", activeforeground="#7fe0b0")
+                    self.botoes_opcao.append(b)
+                    self.txt.window_create("end", window=b, padx=2, pady=2)
+                    self.txt.insert("end", "\n")
+                continue
             if " — clique pra escolher" in titulo and self.aba == "Agora":
                 for l in linhas:   # opções de pick viram botões: clicar = escolher (a voz reage)
                     nome = str(l).split(" — ")[0].split(" (")[0]
@@ -2630,6 +2801,12 @@ class Janela:
             for l in linhas:
                 self.txt.insert("end", "• " + str(l) + "\n")
         self.txt.config(state="disabled")
+
+    def exportar_runa(self, idx):
+        """Clique numa página de runa: o trabalhador exporta pro client (runas + feitiços)."""
+        self.runa_clicada = idx
+        self.pedido_runa.put(idx)
+        self._desenhar(*self.exibido)
 
     def escolher(self, chave):
         """Clique numa opção da tela: vale como escolha até você deixar um campeão em hover no client."""
@@ -2726,6 +2903,7 @@ def trabalhador(args, cfg, regras, saida, voz):
     dicas_tempo = cfg.get("dicas_inicio_segundos", 180)     # runas/itens só são faladas no começo
     itens_meio = cfg.get("alertas_itens_meio_jogo", False)  # alertas de build depois do começo
     inicio_falado = False
+    runas_feitas, runa_msg = None, None   # runas exportadas nesta seleção (pra não repetir) e o recado da janela
     obj_secoes = []
     if args.simular:
         aovivo.ler = Simulador.ao_vivo_falso
@@ -2747,6 +2925,7 @@ def trabalhador(args, cfg, regras, saida, voz):
             if fase != "ChampSelect":
                 analise.aram = None   # a próxima seleção confere o modo de novo
                 analise.escolha_tela = None
+                runas_feitas, runa_msg = None, None
             if fase == "ChampSelect":
                 voz.humor = "coach"   # draft: coach direta
                 fila_esc = getattr(args, "escolha", None)
@@ -2761,6 +2940,24 @@ def trabalhador(args, cfg, regras, saida, voz):
                         except Exception:
                             analise.aram = bool(s.get("benchEnabled"))
                     out = analise.analisar(s)
+                    # runas: exporta a página que você clicou (ou, com "runas_auto": "travar", a 1ª ao travar)
+                    ops = out.get("runas_opcoes") or []
+                    pedido = None
+                    fila_r = getattr(args, "runa", None)
+                    while fila_r is not None and not fila_r.empty():
+                        pedido = fila_r.get_nowait()
+                    trav = analise.ler_sessao(s)["travado"]
+                    if pedido is None and ops and trav and cfg.get("runas_auto", "clique") == "travar" \
+                            and runas_feitas != out.get("runas_champ"):
+                        pedido = 1
+                    if pedido and ops and 1 <= pedido <= len(ops):
+                        ok, msg = exportar_runas(fonte, ops[pedido - 1], out["runas_champ"], cfg)
+                        runas_feitas = out.get("runas_champ") if ok else runas_feitas
+                        runa_msg = ("✓ Exportei: " if ok else "✗ Não exportei: ") + msg + "."
+                        voz.falar(fala_estilo(cfg, "runas_ok" if ok else "runas_erro", txt=msg), 2)
+                    if runa_msg and ops:
+                        out["secoes"] = [(t, (ls + [runa_msg]) if " — clique pra exportar" in t else ls)
+                                         for t, ls in out["secoes"]]
                     fala_build = next((f[1] for f in out["falas"] if f[0] == "build"), None)
                     draft = {"conds": out["conds"], "sugerido": out["sugerido"] or draft.get("sugerido"),
                              "campeao": out["campeao"], "fala_build": fala_build or draft.get("fala_build")}
@@ -3005,6 +3202,7 @@ def main():
     args.pedido_det = queue.Queue()       # aba Partidas -> "Análise detalhada" (id da partida)
     args.det_prontos = queue.Queue()      # trabalhador -> janela (arquivo pronto)
     args.escolha = queue.Queue()          # aba Agora -> clique numa opção de pick
+    args.runa = queue.Queue()             # aba Agora -> clique numa página de runa
     threading.Thread(target=trabalhador, args=(args, cfg, regras, saida, voz), daemon=True).start()
 
     if args.sem_janela:
@@ -3024,6 +3222,7 @@ def main():
         jan.pedido_historico = args.pedido_hist
         jan.pedido_det = args.pedido_det
         jan.pedido_escolha = args.escolha
+        jan.pedido_runa = args.runa
         nomes_champ = {norm(k): k for k in (regras.get("perfis") or {})}
         jan.nome_campeao = lambda chave: nomes_champ.get(chave, str(chave).title())
         ultimo = [None]

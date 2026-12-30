@@ -22,5 +22,10 @@
    - `meta_aram`: nota de 1 a 5 de cada campeão no ARAM normal (toda semana, como o `meta`): combinar a taxa de
      vitória de 2+ fontes de ARAM do patch (ex.: aram.zone e mobatrainer.com/lol/aram-tier-list), comparando cada
      campeão com a mediana da fonte. Atualizar também `meta_aram._patch`.
+   - `runas`: páginas de runa de cada ADC do pool (Caitlyn, Vayne, Twitch, Kai'Sa, Ashe): 2-3 páginas por campeão
+     pelas mais usadas do patch (Emerald+), com o código de cada runa (4 da principal, 2 da secundária, 3 fragmentos),
+     o `quando` (padrao, lane_forte, seguro, anti_tanque, burst) e a taxa de vitória em `wr` (número, ex.: 52.3).
+     As 2 da secundária têm que ser de linhas diferentes da árvore. Fonte: página de runas do campeão no OP.GG.
+     Atualizar também `runas._patch`.
 4. Atualizar `versao` (data AAAA-MM-DD, sempre maior que a anterior) e `patch`, e registrar o resumo em `HISTORICO.md`.
 5. Conferir que o JSON é válido (`python -m json.tool regras.json`) antes do commit.
