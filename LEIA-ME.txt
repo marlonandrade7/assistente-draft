@@ -34,6 +34,17 @@ O QUE ELE FAZ
   inteiro (os 2 mais perigosos são falados), sem dragão/Barão, sentinela ou "volta pra base". No fim, um
   resumo curto (dano, mortes e participação comparados com o seu time); não entra no histórico do coach.
   Força dos campeões em regras.json -> "meta_aram". Pra testar: python assistente_draft.py --simular --aram
+- AUTOMÁTICO (config.json): "auto_aceitar": true aceita a partida quando a fila acha. "auto_ban" e
+  "auto_escolher": "hover" deixam o ban e o pick sugeridos em hover na sua vez (se você já deixou algo em hover,
+  vale o seu). "auto_travar": "nunca" (padrão) / "fim_do_tempo" (confirma o que estiver em hover nos últimos
+  4 segundos: não perde o ban nem dá dodge) / "na_hora" (confirma logo, pra deixar o PC sozinho). "runas_auto":
+  "todos" exporta runas e feitiços sozinho quando os 10 escolheram e você travou. Nada disso age no ARAM.
+  FEITIÇOS: Purificar contra 3+ campeões de controle (ou 2 com suporte de engage); Barreira quando o suporte
+  deles costuma ir de Incendiar (Brand, Zyra, Lux, Pyke, Leona, Nautilus...) ou contra 2+ assassinos; senão
+  "feitico_padrao" ("curar" ou "barreira").
+  PorOfessor/Blitz junto: se não tiver espaço pra página nova, o assistente usa a página que o outro app criou;
+  se o outro app trocar a página depois, ele volta a dele (2 vezes) e depois avisa pra desligar a importação
+  automática de runas do outro app.
 - RUNAS E FEITIÇOS: com um campeão do seu pool em hover, clicado ou travado, a janela mostra 2-3 páginas de runa
   boas pra ele, já ordenadas pra AQUELE jogo (lane difícil -> Agilidade nos Pés; muito tanque -> Ritmo Fatal; time
   deles frágil -> dano rápido), com os feitiços (Curar; Barreira contra assassinos; Purificar contra muito

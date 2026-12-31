@@ -136,6 +136,15 @@ MIGRACOES_CONFIG = [
         "voz_evelynn_tom": "-2Hz",
         "voz_fallback_autorizado": None,
     }),
+    (6, "automação: aceita a partida, deixa ban e pick sugeridos em hover e exporta runas/feitiços quando todo mundo "
+        "escolher (confirmar ban/pick sozinho fica desligado: \"auto_travar\")", {
+        "auto_aceitar": True,
+        "auto_ban": "hover",
+        "auto_escolher": "hover",
+        "auto_travar": "nunca",
+        "runas_auto": "todos",
+        "feitico_padrao": "curar",
+    }),
 ]
 
 
@@ -384,6 +393,36 @@ def adaptar_pagina(pg, aj):
     return dict(pg, perks=perks, secundaria=sub, adaptada=trocou)
 
 
+# suportes (e alguns magos de rota) que quase sempre levam Incendiar: ele corta a cura do Curar pela metade
+SUP_INCENDIAR = {"brand", "zyra", "lux", "xerath", "velkoz", "pyke", "swain", "leona", "nautilus", "blitzcrank",
+                 "seraphine", "morgana", "hwei", "neeko", "zilean", "maokai", "rell"}
+# controle que o Purificar tira (atordoar, enraizar, provocar, lentidão...; arremesso e supressão ele não tira)
+CC_DURO = {"leona", "nautilus", "morgana", "lux", "rell", "alistar", "maokai", "amumu", "sejuani", "ashe",
+           "malzahar", "skarner", "warwick", "zyra", "neeko", "seraphine", "thresh", "blitzcrank", "rakan",
+           "lissandra", "twistedfate", "annie", "veigar", "sion", "nami", "vex", "ahri"}
+
+
+def escolher_feiticos(analise, p, ini, ini_inf):
+    """Feitiço junto do Flash pra ESSE jogo. Na seleção os feitiços deles não aparecem: deduz pelo campeão.
+    - Purificar: 3+ campeões de controle duro (ou 2 com suporte de engage) e você é um ADC que morre preso.
+    - Barreira: suporte que costuma ir de Incendiar (corta o Curar), ou 2+ assassinos.
+    - Curar: o resto (ou o que você preferir em "feitico_padrao": "curar" / "barreira")."""
+    tags = set((p or {}).get("tags") or [])
+    duro = [i["nome"] for i in ini_inf if i["chave"] in CC_DURO]
+    engage = [i["nome"] for i in ini_inf if i["chave"] in analise.GANCHO]
+    incendiar = [i["nome"] for i in ini_inf if i["chave"] in SUP_INCENDIAR]
+    preso = bool(tags & {"hipercarry", "imovel", "precisa_peel"}) or not (tags & {"autoprotecao"})
+    if preso and (len(duro) >= 3 or (len(duro) >= 2 and engage)):
+        return [4, 1], f"Purificar contra o controle de {', '.join(duro[:2])}"
+    if incendiar:
+        return [4, 21], f"Barreira: {incendiar[0]} costuma ir de Incendiar, que corta o Curar"
+    if ini.get("mergulho", 0) >= 2:
+        return [4, 21], "Barreira contra os assassinos deles"
+    if str(analise.cfg.get("feitico_padrao", "curar")).lower().startswith("barr"):
+        return [4, 21], None
+    return [4, 7], None
+
+
 def opcoes_runas(analise, chave, ini, adcs_ini, ini_inf):
     """Páginas de runa do regras.json -> "runas" pra esse campeão, ordenadas pra ESSE jogo.
     Devolve [{"nome", "pagina", "feiticos", "porque", "pts"}] (até 3)."""
@@ -397,14 +436,7 @@ def opcoes_runas(analise, chave, ini, adcs_ini, ini_inf):
     perde = any(a["chave"] in m.get("perde", ()) or a["chave"] in pes.get("perde", ()) for a in adcs_ini)
     engage = [i["nome"] for i in ini_inf if i["chave"] in analise.GANCHO]
     poke = [i["nome"] for i in ini_inf if i["chave"] in analise.POKE_SUP]
-    # feitiços pro jogo: Curar é o padrão; Barreira contra assassinos; Purificar contra muito controle
-    cc_total = sum(i.get("cc", 1) for i in ini_inf)
-    if ini.get("mergulho", 0) >= 2:
-        feit, motivo_f = [4, 21], "Barreira contra os assassinos deles"
-    elif cc_total >= 11 and "hipercarry" in (p.get("tags") or []):
-        feit, motivo_f = [4, 1], "Purificar contra tanto controle"
-    else:
-        feit, motivo_f = [4, 7], None
+    feit, motivo_f = escolher_feiticos(analise, p, ini, ini_inf)
     aj, notas = ajustes_contra(analise, ini, ini_inf)
     res = []
     for pg in paginas:
@@ -464,23 +496,38 @@ def exportar_runas(fonte, opcao, nome_champ, cfg):
     try:
         paginas = fonte.get("/lol-perks/v1/pages") or []
         minhas = [x for x in paginas if str(x.get("name", "")).startswith("Assistente") and x.get("isDeletable")]
+        # páginas que OUTROS apps criam sozinhos (Porofessor, Blitz, U.GG...): podem ser reaproveitadas
+        de_app = [x for x in paginas if x.get("isEditable") and x.get("isDeletable") and
+                  re.search(r"porofessor|poro|blitz|u\.gg|ugg|mobalytics|op\.gg|opgg|itero|runeforge",
+                            str(x.get("name", "")), re.I) and x not in minhas]
         if minhas:
             fonte.enviar("DELETE", f"/lol-perks/v1/pages/{minhas[0]['id']}")
             paginas = [x for x in paginas if x.get("id") != minhas[0]["id"]]
         livres = ((fonte.get("/lol-perks/v1/inventory") or {}).get("ownedPageCount", 0)
                   - sum(1 for x in paginas if x.get("isDeletable")))
+        nova = None
         if livres > 0 or minhas:
-            fonte.enviar("POST", "/lol-perks/v1/pages", dados)
+            nova = fonte.enviar("POST", "/lol-perks/v1/pages", dados)
+        elif de_app:   # sem espaço: usa a página de outro app (ela é refeita por ele mesmo, não é sua)
+            fonte.enviar("PUT", f"/lol-perks/v1/pages/{de_app[0]['id']}", dict(dados, id=de_app[0]["id"]))
+            nova = {"id": de_app[0]["id"]}
         elif cfg.get("runas_substituir_atual", False):
             atual = next((x for x in paginas if x.get("current") and x.get("isEditable")), None)
             if not atual:
                 return False, "sem espaço pra página nova e a página atual não pode ser editada"
             fonte.enviar("PUT", f"/lol-perks/v1/pages/{atual['id']}", dict(dados, id=atual["id"]))
+            nova = {"id": atual["id"]}
         else:
             return False, ("sem espaço pra página nova: apague uma página de runas ou coloque "
                            "\"runas_substituir_atual\": true no config.json")
+        if isinstance(nova, dict) and nova.get("id"):   # deixa ela como a página em uso
+            try:
+                fonte.enviar("PUT", "/lol-perks/v1/currentpage", nova["id"])
+            except Exception:
+                pass
+            opcao["id_exportada"] = nova["id"]
     except Exception as e:
-        return False, f"o client recusou a página de runas ({type(e).__name__})"
+        return False, f"o client recusou a página de runas ({type(e).__name__}: {str(e)[:80]})"
     # feitiços: mantém o Flash na tecla em que você já usa
     f1, f2 = opcao["feiticos"]
     try:
@@ -494,6 +541,102 @@ def exportar_runas(fonte, opcao, nome_champ, cfg):
     except Exception:
         feit_txt = None
     return True, f"{pg['nome']}" + (f", com {feit_txt}" if feit_txt else " (os feitiços não deu pra trocar)")
+
+
+# ---------------------------------------------------------------- automação da fila e da seleção (opcional)
+def acao_minha(sessao):
+    """A sua ação em andamento na seleção (ban ou pick ainda não confirmado), ou None."""
+    eu = sessao.get("localPlayerCellId")
+    for grupo in sessao.get("actions", []):
+        for a in grupo:
+            if a.get("actorCellId") == eu and a.get("isInProgress") and not a.get("completed"):
+                return a
+    return None
+
+
+def tempo_restante(sessao):
+    """Segundos que faltam na fase atual da seleção."""
+    t = sessao.get("timer") or {}
+    falta = (t.get("adjustedTimeLeftInPhase") or 0) / 1000
+    agora_client = t.get("internalNowInEpochMs")
+    if agora_client:
+        falta -= max(0.0, time.time() - agora_client / 1000)
+    return falta
+
+
+class Automacao:
+    """O que o assistente faz SOZINHO no client, cada coisa ligada no config.json:
+    - "auto_aceitar": aceita a partida quando a fila encontra.
+    - "auto_ban" / "auto_escolher": "hover" deixa o ban / o pick sugerido em hover na sua vez (só se você ainda não
+      deixou nada em hover: o seu hover sempre vale); "desligado" não mexe.
+    - "auto_travar": "nunca" (padrão), "fim_do_tempo" (confirma o que está em hover nos últimos segundos, pra você
+      não perder o ban nem dar dodge) ou "na_hora" (confirma logo depois do hover, como quem deixa o PC sozinho).
+    Nunca age no ARAM (lá tem banco e troca)."""
+
+    def __init__(self, cfg, analise, fonte, voz):
+        self.cfg, self.analise, self.fonte, self.voz = cfg, analise, fonte, voz
+        self.feitos = set()        # (id da ação, o que foi feito): cada coisa uma vez só
+        self.aceitou_em = 0
+
+    def nova_selecao(self):
+        self.feitos = set()
+
+    def fila(self):
+        """Fila encontrou partida: aceita (se ligado)."""
+        if not self.cfg.get("auto_aceitar", False):
+            return
+        try:
+            rc = self.fonte.get("/lol-matchmaking/v1/ready-check") or {}
+            if rc.get("state") == "InProgress" and rc.get("playerResponse") == "None" \
+                    and time.time() - self.aceitou_em > 5:
+                self.fonte.enviar("POST", "/lol-matchmaking/v1/ready-check/accept")
+                self.aceitou_em = time.time()
+                self.voz.falar(fala_estilo(self.cfg, "aceitei"), 2, validade=15)
+        except Exception as e:
+            print("Não consegui aceitar a partida:", e)
+
+    def _id(self, chave):
+        try:
+            return next(cid for cid, c in self.fonte.campeoes().items() if norm(c.get("name", "")) == chave)
+        except StopIteration:
+            return 0
+
+    def selecao(self, sessao, out):
+        """Na sua vez: hover do sugerido e, se ligado, confirma. Devolve um recado curto pra janela ou None."""
+        if self.analise.aram:
+            return None
+        a = acao_minha(sessao)
+        if not a:
+            return None
+        tipo = a.get("type")
+        modo = self.cfg.get("auto_ban" if tipo == "ban" else "auto_escolher", "desligado")
+        travar = self.cfg.get("auto_travar", "nunca")
+        recado = None
+        try:
+            cid = a.get("championId") or 0
+            if not cid and modo == "hover" and (a["id"], "hover") not in self.feitos:
+                alvo = out.get("ban_sugerido") if tipo == "ban" else out.get("sugerido")
+                cid_alvo = self._id(alvo) if alvo else 0
+                pode = self.fonte.get("/lol-champ-select/v1/" + ("bannable" if tipo == "ban" else "pickable")
+                                      + "-champion-ids") or []
+                if cid_alvo and cid_alvo in pode:
+                    self.fonte.enviar("PATCH", f"/lol-champ-select/v1/session/actions/{a['id']}",
+                                      {"championId": cid_alvo})
+                    self.feitos.add((a["id"], "hover"))
+                    cid = cid_alvo
+                    recado = f"Deixei {self.analise.nome(alvo)} em hover pro seu {'ban' if tipo == 'ban' else 'pick'}."
+            falta = tempo_restante(sessao)
+            if cid and (a["id"], "travou") not in self.feitos and (
+                    travar == "na_hora" or (travar == "fim_do_tempo" and falta <= 4)):
+                self.fonte.enviar("PATCH", f"/lol-champ-select/v1/session/actions/{a['id']}",
+                                  {"championId": cid, "completed": True})
+                self.feitos.add((a["id"], "travou"))
+                nome = (self.fonte.campeoes().get(cid) or {}).get("name", "")
+                recado = f"Confirmei {'o ban' if tipo == 'ban' else 'o pick'}: {nome}."
+                self.voz.falar(fala_estilo(self.cfg, "travei_ban" if tipo == "ban" else "travei_pick", n=nome), 2)
+        except Exception as e:
+            recado = f"Não consegui mexer na seleção ({type(e).__name__})."
+        return recado
 
 
 # ---------------------------------------------------------------- análise
@@ -995,6 +1138,7 @@ class Analise:
             ja = {i["chave"] for i in bans} | {i["chave"] for i in ali_inf}
             sug = self.sugerir_ban(ja, para=para)
             if sug:
+                out["ban_sugerido"] = sug[0][0]
                 nomes = [self.match_nome(k) for k, m in sug]
                 titulo = (f"Ban {cm.art(self.match_nome(para), 'pro')} {cm.art(self.match_nome(para), 'seu')} {self.match_nome(para)} (a escolha é sua)" if para
                           else "Sugestão de ban (a escolha é sua)")
@@ -1378,6 +1522,9 @@ FALAS_ESTILO = {
                 "ban_para": "Já que você vai de {n}, o melhor ban é {ban}",
                 "duas": "Duas boas: {n1} ou {n2}. Eu iria de {n1}",
                 "runas_ok": "Runas prontas: {txt}",
+                "aceitei": "Partida encontrada, aceitei pra você",
+                "travei_ban": "Bani {n} pra você",
+                "travei_pick": "Travei {n}",
                 "hora_runa": "Todo mundo escolheu! Hora de escolher a runa. Eu iria de {n}",
                 "runas_erro": "Não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Sugestão de ban: {ban}",
@@ -1390,6 +1537,9 @@ FALAS_ESTILO = {
                 "ban_para": "Bana {o_ban} {ban}, querido. Pegue {sua} {n} e me mostre do que você é capaz",
                 "duas": "Hmm... {n1} ou {n2}? Eu iria de {n1}",
                 "runas_ok": "Prontinho, querido. Runas de {txt}",
+                "aceitei": "Achei sua partida, querido. Já aceitei",
+                "travei_ban": "Bani {n} pra você",
+                "travei_pick": "Travei {n}. Agora é com você",
                 "hora_runa": "Todo mundo escolheu, querido. Hora da runa. Eu iria de {n}",
                 "runas_erro": "Hmm, não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Bana {o_ban} {ban}, querido",
@@ -2981,6 +3131,9 @@ def trabalhador(args, cfg, regras, saida, voz):
     itens_meio = cfg.get("alertas_itens_meio_jogo", False)  # alertas de build depois do começo
     inicio_falado = False
     runas_feitas, runa_msg = None, None   # runas exportadas nesta seleção (pra não repetir) e o recado da janela
+    exportada = {"id": None, "reposicoes": 0}   # página que exportamos (se outro app trocar, volta ela)
+    auto = Automacao(cfg, analise, fonte, voz)
+    recado_auto = None
     obj_secoes = []
     if args.simular:
         aovivo.ler = Simulador.ao_vivo_falso
@@ -2999,10 +3152,14 @@ def trabalhador(args, cfg, regras, saida, voz):
                     continue
                 fonte.campeoes()
             fase = fonte.fase()
+            if fase == "ReadyCheck":
+                auto.fila()           # "auto_aceitar": aceita a partida
             if fase != "ChampSelect":
                 analise.aram = None   # a próxima seleção confere o modo de novo
                 analise.escolha_tela = None
-                runas_feitas, runa_msg = None, None
+                runas_feitas, runa_msg, recado_auto = None, None, None
+                exportada = {"id": None, "reposicoes": 0}
+                auto.nova_selecao()
             if fase == "ChampSelect":
                 voz.humor = "coach"   # draft: coach direta
                 fila_esc = getattr(args, "escolha", None)
@@ -3024,14 +3181,36 @@ def trabalhador(args, cfg, regras, saida, voz):
                     while fila_r is not None and not fila_r.empty():
                         pedido = fila_r.get_nowait()
                     trav = analise.ler_sessao(s)["travado"]
-                    if pedido is None and ops and trav and cfg.get("runas_auto", "clique") == "travar" \
-                            and runas_feitas != out.get("runas_champ"):
+                    todos = all(m.get("championId") for m in (s.get("myTeam") or []) + (s.get("theirTeam") or [])) \
+                        and bool(s.get("theirTeam"))
+                    modo_r = cfg.get("runas_auto", "clique")
+                    if pedido is None and ops and trav and runas_feitas != out.get("runas_champ") and (
+                            modo_r == "travar" or (modo_r == "todos" and todos)):
                         pedido = 1
                     if pedido and ops and 1 <= pedido <= len(ops):
                         ok, msg = exportar_runas(fonte, ops[pedido - 1], out["runas_champ"], cfg)
                         runas_feitas = out.get("runas_champ") if ok else runas_feitas
+                        if ok:
+                            exportada = {"id": ops[pedido - 1].get("id_exportada"), "reposicoes": 0}
                         runa_msg = ("✓ Exportei: " if ok else "✗ Não exportei: ") + msg + "."
                         voz.falar(fala_estilo(cfg, "runas_ok" if ok else "runas_erro", txt=msg), 2)
+                    # outro app (Porofessor, Blitz...) trocou a página depois da nossa: volta a nossa (até 2 vezes)
+                    if exportada["id"]:
+                        try:
+                            atual = (fonte.get("/lol-perks/v1/currentpage") or {}).get("id")
+                            if atual and atual != exportada["id"]:
+                                if exportada["reposicoes"] < 2:
+                                    fonte.enviar("PUT", "/lol-perks/v1/currentpage", exportada["id"])
+                                    exportada["reposicoes"] += 1
+                                else:
+                                    exportada["id"] = None
+                                    runa_msg = ("⚠ Outro app (Porofessor?) está trocando as suas runas. Desligue a "
+                                                "importação automática de runas dele pra usar as do assistente.")
+                        except Exception:
+                            pass
+                    recado_auto = auto.selecao(s, out) or recado_auto
+                    if recado_auto:
+                        out["secoes"].insert(0, ("Automático", [recado_auto]))
                     if runa_msg and ops:
                         out["secoes"] = [(t, (ls + [runa_msg]) if " — clique pra exportar" in t else ls)
                                          for t, ls in out["secoes"]]

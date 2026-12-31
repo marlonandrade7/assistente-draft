@@ -91,8 +91,14 @@
  "ban_por_campeao": {
   "Caitlyn": "Jhin"
  },
- "config_versao": 5,
+ "config_versao": 6,
  "voz_estilo": "evelynn",
  "voz_evelynn_velocidade": "-5%",
- "voz_evelynn_tom": "-2Hz"
+ "voz_evelynn_tom": "-2Hz",
+ "auto_aceitar": true,
+ "auto_ban": "hover",
+ "auto_escolher": "hover",
+ "auto_travar": "nunca",
+ "runas_auto": "todos",
+ "feitico_padrao": "curar"
 }
