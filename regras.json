@@ -1,6 +1,6 @@
 {
  "_sobre": "Regras do Assistente de Draft. Pode editar à vontade (é JSON). Nomes de campeão como aparecem no client (Kog'Maw, Miss Fortune...).",
- "versao": "2026-12-31",
+ "versao": "2026-12-31b",
  "matchups": {
   "Aphelios": {
    "ganha": [
@@ -1173,12 +1173,12 @@
   "Tristana": 3,
   "Varus": 3,
   "Vayne": 3,
-  "Ziggs": 3,
+  "Ziggs": 4,
   "Ashe": 2,
   "Kalista": 2,
   "Kai'Sa": 1,
   "Aphelios": 2,
-  "Samira": 2,
+  "Samira": 3,
   "Senna": 2,
   "Lucian": 1,
   "Caitlyn": 1,
