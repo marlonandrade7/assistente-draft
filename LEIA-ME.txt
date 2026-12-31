@@ -50,6 +50,11 @@ O QUE ELE FAZ
   FEITIÇOS: Purificar contra 3+ campeões de controle (ou 2 com suporte de engage); Barreira quando o suporte
   deles costuma ir de Incendiar (Brand, Zyra, Lux, Pyke, Leona, Nautilus...) ou contra 2+ assassinos; senão
   "feitico_padrao" ("curar" ou "barreira").
+  REVISÃO DA RUNA DO POROFESSOR (ou Blitz, U.GG...): o assistente lê a página que o outro app colocou no client e
+  diz o que não encaixa NESSE jogo: se a runa principal rende cedo ou no fim e quem escala melhor (o seu time ou
+  o deles), se a secundária só rende no fim quando você precisa ganhar cedo, e as runas menores e o fragmento pelo
+  time deles. Na lista de runas aparece "<app> ajustada pra esse jogo": mantém a principal dele e troca só o que
+  o jogo pede. Liga/desliga na aba Configurações.
   Porofessor/Blitz junto: se não tiver espaço pra página nova, o assistente usa a página que o outro app criou;
   se o outro app trocar a página depois, ele volta a dele (2 vezes) e depois avisa pra desligar a importação
   automática de runas do outro app.

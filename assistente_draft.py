@@ -344,7 +344,8 @@ OSSO, VENTOS, CRESCIMENTO = 8473, 8444, 8451
 FRAG_VIDA, FRAG_TENACIDADE = 5011, 5013
 NOMES_RUNA = {GOLPE: "Golpe de Misericórdia", DILACERAR: "Dilacerar", ULTIMO_ESFORCO: "Último Esforço",
               OSSO: "Osso Revestido", VENTOS: "Ventos Revigorantes", CRESCIMENTO: "Crescimento Excessivo",
-              FRAG_TENACIDADE: "fragmento de Tenacidade"}
+              FRAG_TENACIDADE: "fragmento de Tenacidade", 8139: "Gosto de Sangue", 8135: "Caçador de Tesouros",
+              8242: "Inabalável", 8453: "Revitalizar"}
 
 
 def ajustes_contra(analise, ini, ini_inf):
@@ -387,7 +388,7 @@ def adaptar_pagina(pg, aj):
         perks[3], trocou = aj["linha3"], True
     # troca a secundária pra Determinação só se a página já usa uma secundária "de suporte" (não a da Dominação
     # de quem precisa dela pro dano, nem a Precisão das páginas de Chuva de Lâminas/Primeiro Ataque)
-    if aj.get("secundaria") and pg["primaria"] == 8000 and sub in (8300, 8400) and perks[4:6] != aj["secundaria"]:
+    if aj.get("secundaria") and pg["primaria"] == 8000 and sub in (8200, 8300, 8400) and perks[4:6] != aj["secundaria"]:
         perks[4:6], sub, trocou = aj["secundaria"], 8400, True
     if aj.get("frag3") and perks[8] != aj["frag3"]:
         perks[8], trocou = aj["frag3"], True
@@ -422,6 +423,94 @@ def escolher_feiticos(analise, p, ini, ini_inf):
     if str(analise.cfg.get("feitico_padrao", "curar")).lower().startswith("barr"):
         return [4, 21], None
     return [4, 7], None
+
+
+# a runa principal e em que fase do jogo ela rende mais
+RUNA_FASE = {8005: "cedo", 9923: "cedo", 8369: "cedo", 8112: "cedo", 8214: "cedo", 8229: "cedo",
+             8008: "tarde", 8010: "tarde", 8437: "tarde", 8128: "tarde", 8360: "tarde",
+             8021: "seguro", 8230: "seguro", 8439: "seguro", 8465: "seguro", 8351: "seguro"}
+RUNAS_TARDIAS = {8236: "Tempestade Crescente", 8451: "Crescimento Excessivo", 8210: "Transcendência"}
+APPS_RUNAS = r"porofessor|poro|blitz|u\.gg|ugg|mobalytics|op\.gg|opgg|itero|runeforge"
+
+
+def plano_do_jogo(analise, ali_inf, ini_inf, eu=None):
+    """Quem escala melhor: 'cedo' (eles escalam mais: você precisa ganhar cedo), 'tarde' (o seu time escala
+    mais: jogue pro fim) ou None. Devolve (plano, explicação)."""
+    tarde, cedo = analise.grupos.get("escala_tardia", set()), analise.grupos.get("forte_cedo", set())
+    nos = ali_inf + ([eu] if eu else [])
+    def saldo(lst):
+        return sum(1 for i in lst if i["chave"] in tarde) - sum(1 for i in lst if i["chave"] in cedo)
+    dif = saldo(ini_inf) - saldo(nos)
+    if len(ini_inf) < 3:
+        return None, ""
+    if dif >= 2:
+        quem = [i["nome"] for i in ini_inf if i["chave"] in tarde][:2]
+        return "cedo", "eles escalam mais" + (f" ({', '.join(quem)})" if quem else "")
+    if dif <= -2:
+        quem = [i["nome"] for i in nos if i["chave"] in tarde][:2]
+        return "tarde", "o seu time escala mais" + (f" ({', '.join(quem)})" if quem else "")
+    return None, ""
+
+
+def pagina_de_app(fonte):
+    """A página que outro app (Porofessor, Blitz, U.GG...) colocou no client, se tiver. Prefere a que está em uso."""
+    try:
+        paginas = fonte.get("/lol-perks/v1/pages") or []
+    except Exception:
+        return None
+    apps = [p for p in paginas if re.search(APPS_RUNAS, str(p.get("name", "")), re.I)
+            and not str(p.get("name", "")).startswith("Assistente") and len(p.get("selectedPerkIds") or []) == 9]
+    apps.sort(key=lambda p: not p.get("current"))
+    return apps[0] if apps else None
+
+
+def revisar_pagina(analise, pag, chave, ini, ini_inf, adcs_ini, ali_inf, eu):
+    """Olha a página do outro app pra ESSE jogo: o que não encaixa e uma versão ajustada (mantém a principal dele,
+    muda só o que o jogo pede). Devolve (app, [observações], opção pronta pra exportar ou None)."""
+    app = re.search(APPS_RUNAS, pag.get("name", ""), re.I).group(0)
+    app = {"poro": "Porofessor", "porofessor": "Porofessor"}.get(app.lower(), app.capitalize())
+    perks = [int(x) for x in pag["selectedPerkIds"]]
+    nomes = analise.nomes_runas()
+    nome = lambda x: nomes.get(x) or NOMES_RUNA.get(x) or str(x)
+    pg = {"nome": f"{app} ajustada", "primaria": pag.get("primaryStyleId"), "secundaria": pag.get("subStyleId"),
+          "perks": perks}
+    obs = []
+    principal = perks[0]
+    # 1) em que fase a runa principal rende x quem escala melhor nesse jogo
+    plano, porque = plano_do_jogo(analise, ali_inf, ini_inf, eu)
+    fase = RUNA_FASE.get(principal)
+    if plano == "cedo" and fase in ("tarde", "seguro"):
+        obs.append(f"{nome(principal)} rende mais no fim, mas {porque}: uma runa de pressão cedo encaixa mais")
+    elif plano == "tarde" and fase == "cedo":
+        obs.append(f"{nome(principal)} te deixa forte cedo e cai no fim, e {porque}: uma runa que escala encaixa mais")
+    tardias = [RUNAS_TARDIAS[x] for x in perks[4:6] if x in RUNAS_TARDIAS]
+    if plano == "cedo" and tardias:
+        obs.append(f"a secundária tem {tardias[0]}, que só rende no fim: {porque}")
+    # 2) lane difícil com runa de all-in
+    m, pes = analise.match.get(chave, {}), analise.pessoal.get(chave, {})
+    perde = [a["nome"] for a in adcs_ini if a["chave"] in m.get("perde", ()) or a["chave"] in pes.get("perde", ())]
+    if perde and fase == "cedo" and principal in (9923, 8369):
+        obs.append(f"{nome(principal)} é runa de briga, e a lane contra {perde[0]} é difícil")
+    # 3) runas menores e fragmento pelo time deles (as mesmas regras das páginas do assistente)
+    aj, notas = ajustes_contra(analise, ini, ini_inf)
+    nova = adaptar_pagina(pg, aj)
+    # eles escalam mais e a secundária só rende no fim: troca por Dominação (dano cedo)
+    if plano == "cedo" and nova["primaria"] == 8000 and any(x in RUNAS_TARDIAS for x in nova["perks"][4:6]):
+        if nova["secundaria"] == 8400 and OSSO in nova["perks"][4:6]:   # mantém o Osso, troca só a que escala
+            nova["perks"][5] = 8242
+        else:
+            nova["perks"][4:6], nova["secundaria"] = [8139, 8135], 8100
+        nova["adaptada"] = True
+    trocas = [f"{nome(a)} → {nome(b)}" for a, b in zip(perks, nova["perks"]) if a != b]
+    if trocas:
+        obs.append("eu trocaria: " + "; ".join(trocas)
+                   + (f" ({'; '.join(re.sub(r' *\(.*?\)', '', n) for n in notas)})" if notas else ""))
+    opcao = None
+    if nova.get("adaptada"):
+        f1, f2 = escolher_feiticos(analise, analise.perfis.get(chave), ini, ini_inf)[0]
+        opcao = {"nome": f"{app} ajustada", "pagina": nova, "feiticos": [f1, f2], "motivo_f": None,
+                 "porque": "a do " + app + " com as trocas acima", "pts": 0, "ajustes": []}
+    return app, obs, opcao, nome(principal)
 
 
 POSICAO_CLIENT = {"top": "TOP", "jungle": "JUNGLE", "middle": "MIDDLE", "bottom": "BOTTOM", "utility": "UTILITY"}
@@ -744,6 +833,15 @@ class Analise:
         """Uma frase curta com o porquê do pick: motivos do JOGO (comp, lane, sua mão) antes de 'tier no patch'."""
         jogo = [p for p in r[2] if not p.startswith("tier")]
         return " e ".join((jogo or r[2])[:n])
+
+    def nomes_runas(self):
+        """Nome de cada runa pelo client (no idioma do seu client); cache da sessão."""
+        if getattr(self, "_nomes_runas", None) is None:
+            try:
+                self._nomes_runas = {p["id"]: p.get("name", "") for p in (self.fonte.get("/lol-perks/v1/perks") or [])}
+            except Exception:
+                self._nomes_runas = {}
+        return self._nomes_runas
 
     def minha_taxa(self, chave):
         """(vitórias, derrotas) com o campeão: o OP.GG do config ou as partidas salvas, a que tiver mais jogos."""
@@ -1332,6 +1430,21 @@ class Analise:
                 aj_txt = next((o["ajustes"] for o in ops if o.get("ajustes")), [])
                 if aj_txt:   # a mesma adaptação vale pras páginas que aceitam
                     linhas_r.append("Adaptadas pro time deles: " + "; ".join(aj_txt) + ".")
+                # a página que o Porofessor (ou outro app) colocou: o que não encaixa nesse jogo
+                pag = pagina_de_app(self.fonte) if self.cfg.get("revisar_runas_de_app", True) else None
+                if pag:
+                    eu_i = minha if minha and minha["chave"] == alvo else None
+                    app, obs, op_app, principal = revisar_pagina(self, pag, alvo, ini, ini_inf, adcs_ini, ali_inf, eu_i)
+                    if op_app:
+                        ops.append(op_app)
+                        linhas_r.append(f"[{len(ops)}] {app} ajustada pra esse jogo (mantém {principal})")
+                    out["secoes"].append((f"Página do {app}: {principal}",
+                                          [o[0].upper() + o[1:] + "." for o in obs] or
+                                          [f"✓ A página do {app} encaixa nesse jogo."]))
+                    if obs and todos:
+                        out["falas"].append(("runa_app", fala_estilo(self.cfg, "runa_app", app=app,
+                                                                       o=re.sub(r"\s*\(.*?\)", "", obs[0])),
+                                             f"app-{alvo}-{obs[0][:30]}"))
                 out["secoes"].append(((f"⏰ Hora da runa! " if todos else "")
                                       + f"Runas pra {self.nome(alvo)} — clique pra exportar", linhas_r))
                 out["runas_opcoes"] = ops
@@ -1656,6 +1769,7 @@ FALAS_ESTILO = {
                 "travei_ban": "Bani {n} pra você",
                 "travei_pick": "Travei {n}",
                 "hora_runa": "Todo mundo escolheu! Hora de escolher a runa. Eu iria de {n}",
+                "runa_app": "A runa do {app} não encaixa tão bem: {o}",
                 "runas_erro": "Não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Sugestão de ban: {ban}",
                 "certo": "Isso! {N} é a melhor aqui",
@@ -1671,6 +1785,7 @@ FALAS_ESTILO = {
                 "travei_ban": "Bani {n} pra você",
                 "travei_pick": "Travei {n}. Agora é com você",
                 "hora_runa": "Todo mundo escolheu, querido. Hora da runa. Eu iria de {n}",
+                "runa_app": "Hmm, a runa do {app} não encaixa tão bem: {o}",
                 "runas_erro": "Hmm, não consegui exportar as runas. Olha a janela",
                 "ban_cego": "Bana {o_ban} {ban}, querido",
                 "certo": "Hmm, boa escolha, querido. {N} é a melhor aqui",
@@ -3179,6 +3294,7 @@ class Janela:
          [("clique", "Só quando eu clicar"), ("todos", "Sozinho quando todos escolherem"),
           ("travar", "Sozinho quando eu travar"), ("desligado", "Desligado (não mostra)")], "clique"),
         ("Trocar os feitiços junto com as runas", "feiticos_auto", True, True),
+        ("Revisar a runa do Porofessor/Blitz pra esse jogo", "revisar_runas_de_app", True, True),
         ("Feitiço padrão (quando o jogo não pede outro)", "feitico_padrao",
          [("curar", "Curar"), ("barreira", "Barreira")], "curar"),
         ("Voz", None, None, None),
