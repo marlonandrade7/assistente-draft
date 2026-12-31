@@ -334,7 +334,8 @@ ROTAS = {"top": "topo", "jungle": "selva", "middle": "meio", "bottom": "atirador
 
 
 # ---------------------------------------------------------------- runas e feitiços (lista na tela, você escolhe)
-FEITICOS = {4: "Flash", 7: "Curar", 21: "Barreira", 1: "Purificar", 3: "Exaustão", 14: "Incendiar", 6: "Fantasma"}
+FEITICOS = {4: "Flash", 7: "Curar", 21: "Barreira", 1: "Purificar", 3: "Exaustão", 14: "Incendiar", 6: "Fantasma",
+            11: "Golpear", 12: "Teleporte"}
 
 
 # runas menores e fragmentos que mudam conforme o time deles (códigos das runas)
@@ -421,6 +422,42 @@ def escolher_feiticos(analise, p, ini, ini_inf):
     if str(analise.cfg.get("feitico_padrao", "curar")).lower().startswith("barr"):
         return [4, 21], None
     return [4, 7], None
+
+
+POSICAO_CLIENT = {"top": "TOP", "jungle": "JUNGLE", "middle": "MIDDLE", "bottom": "BOTTOM", "utility": "UTILITY"}
+
+
+def opcoes_runas_client(fonte, cid, pos):
+    """Páginas recomendadas pelo PRÓPRIO client pra qualquer campeão e rota (pras rotas fora da bot,
+    ou ADC sem páginas no regras.json). Mesmo formato do opcoes_runas."""
+    try:
+        recs = fonte.get(f"/lol-perks/v1/recommended-pages/champion/{cid}/position/"
+                         f"{POSICAO_CLIENT.get(pos, 'NONE')}/map/11") or []
+    except Exception:
+        return []
+    res = []
+    for r in recs[:3]:
+        perks = [p.get("id") if isinstance(p, dict) else p for p in (r.get("perks") or [])]
+        if len(perks) != 9 or not r.get("primaryPerkStyleId"):
+            continue
+        nome = (r.get("keystone") or {}).get("name") or (r.get("perks")[0].get("name") if isinstance(
+            r.get("perks")[0], dict) else "") or "Recomendada"
+        feit = [x for x in (r.get("summonerSpellIds") or []) if x][:2]
+        res.append({"nome": nome, "feiticos": feit if len(feit) == 2 else [4, 14], "motivo_f": None,
+                    "porque": "recomendada pelo client pra essa rota", "pts": 0, "ajustes": [],
+                    "pagina": {"nome": nome, "perks": perks, "primaria": r["primaryPerkStyleId"],
+                               "secundaria": r.get("secondaryPerkStyleId")}})
+    return res
+
+
+# campeões simples e que se resolvem sozinhos, por rota (base quando você ainda não jogou a rota).
+# Os seus de verdade vêm do histórico; "pool_por_rota" no config.json troca essa lista.
+POOL_ROTA_PADRAO = {
+    "top": ["Garen", "Malphite", "Darius", "Mordekaiser", "Sett", "Ornn", "Nasus"],
+    "jungle": ["Warwick", "Amumu", "Vi", "Jarvan IV", "Xin Zhao", "Nunu & Willump", "Sejuani"],
+    "middle": ["Annie", "Malzahar", "Lux", "Ahri", "Veigar", "Galio", "Viktor"],
+    "utility": ["Leona", "Nautilus", "Lulu", "Thresh", "Braum", "Morgana", "Brand"],
+}
 
 
 def opcoes_runas(analise, chave, ini, adcs_ini, ini_inf):
@@ -530,12 +567,18 @@ def exportar_runas(fonte, opcao, nome_champ, cfg):
         return False, f"o client recusou a página de runas ({type(e).__name__}: {str(e)[:80]})"
     # feitiços: mantém o Flash na tecla em que você já usa
     f1, f2 = opcao["feiticos"]
+    if not cfg.get("feiticos_auto", True):
+        return True, f"{pg['nome']} (feitiços: você escolhe)"
     try:
         eu = next((m for m in (fonte.get("/lol-champ-select/v1/session") or {}).get("myTeam", [])
                    if m.get("cellId") == (fonte.get("/lol-champ-select/v1/session") or {}).get("localPlayerCellId")), {})
         flash_no_f = eu.get("spell2Id") == 4 or (eu.get("spell1Id") != 4 and
                                                  str(cfg.get("flash_na_tecla", "F")).upper() == "F")
-        a, b = (f2, f1) if flash_no_f and f1 == 4 else (f1, f2)
+        outro = f2 if f1 == 4 else f1
+        if 4 in (f1, f2):   # Flash sempre na tecla em que você já usa
+            a, b = (outro, 4) if flash_no_f else (4, outro)
+        else:
+            a, b = f1, f2
         fonte.enviar("PATCH", "/lol-champ-select/v1/session/my-selection", {"spell1Id": a, "spell2Id": b})
         feit_txt = f"{FEITICOS.get(f1, f1)} e {FEITICOS.get(f2, f2)}"
     except Exception:
@@ -1102,6 +1145,7 @@ class Analise:
         if self.aram:
             return self.analisar_aram(sessao)
         e = self.ler_sessao(sessao)
+        e["_sessao"] = sessao
         ali_inf = [self.info(c) for c in e["aliados"]]
         ini_inf = [self.info(c) for c in e["inimigos"]]
         ali, ini = self.contar(ali_inf), self.contar(ini_inf)
@@ -1450,7 +1494,9 @@ class Analise:
         rota = ROTAS.get(pos, pos)
         out["fase"] = f"Você caiu de {rota.upper()}" + (f" — {out['fase']}" if out["fase"].startswith("SUA VEZ") else "")
         out["falas"].append(("rota", f"Atenção, você caiu de {rota}", pos))
-        linhas = [f"Você não está de ADC nessa partida: as sugestões de pick de atirador ficam desligadas."]
+        linhas = []
+        if not self.cfg.get("todas_as_rotas", True):
+            linhas.append("Você não está de ADC nessa partida: as sugestões de pick de atirador ficam desligadas.")
         if pos == "utility":
             adc = next((i for i in ali_inf if i["chave"] in self.perfis), None)
             if adc:
@@ -1483,6 +1529,20 @@ class Analise:
             if comp:
                 out["secoes"].append(("Composição deles", comp))
         meu_id = e["eu"]["id"] if e["eu"] else 0
+        if self.cfg.get("todas_as_rotas", True) and not e["travado"]:
+            self.sugerir_outra_rota(e, pos, ali, ini, ali_inf, ini_inf, out)
+        if meu_id and self.cfg.get("todas_as_rotas", True) and self.cfg.get("runas_auto", "clique") != "desligado":
+            ops = opcoes_runas_client(self.fonte, meu_id, pos)
+            if ops:
+                linhas_r = [f"[{n}] {o['nome']} + {FEITICOS.get(o['feiticos'][0], o['feiticos'][0])}/"
+                            f"{FEITICOS.get(o['feiticos'][1], o['feiticos'][1])} — {o['porque'][0].upper() + o['porque'][1:]}"
+                            for n, o in enumerate(ops, 1)]
+                nome_m = self.info(meu_id)["nome"]
+                todos = all(m.get("championId") for m in (e.get("_sessao") or {}).get("myTeam", []) +
+                            (e.get("_sessao") or {}).get("theirTeam", [])) and bool((e.get("_sessao") or {}).get("theirTeam"))
+                out["secoes"].append((("⏰ Hora da runa! " if todos else "") + f"Runas pra {nome_m} — clique pra exportar",
+                                      linhas_r))
+                out["runas_opcoes"], out["runas_champ"] = ops, nome_m
         if meu_id:
             minha = self.info(meu_id)
             out["campeao"] = minha["chave"]
@@ -1493,6 +1553,76 @@ class Analise:
                 if fb:
                     out["falas"].append(("build", ", ".join(f.rstrip(".") for f in fb[:2])))
         return out
+
+    def sugerir_outra_rota(self, e, pos, ali, ini, ali_inf, ini_inf, out):
+        """Fora da bot: 1-2 opções pela SUA mão naquela rota (histórico) e pelo que o time precisa."""
+        rota = ROTAS.get(pos, pos)
+        nomes_cfg = (self.cfg.get("pool_por_rota") or {}).get(pos) or POOL_ROTA_PADRAO.get(pos, [])
+        # o que você já jogou nessa rota (histórico do coach)
+        hist = {}
+        try:
+            with open(os.path.join(PASTA, "historico_partidas.json"), encoding="utf-8") as f:
+                for h in json.load(f)[-150:]:
+                    if h.get("rota") == rota and h.get("campeao"):
+                        v, d = hist.get(h["campeao"], (0, 0))
+                        hist[h["campeao"]] = (v + 1, d) if h.get("vitoria") else (v, d + 1)
+        except Exception:
+            pass
+        por_nome = {norm(c.get("name", "")): cid for cid, c in self.fonte.campeoes().items()}
+        cand = list(dict.fromkeys([k for k, (v, d) in sorted(hist.items(), key=lambda x: -sum(x[1])) if v + d >= 2]
+                                  + [norm(n) for n in nomes_cfg]))
+        indisp = {i["chave"] for i in ali_inf + ini_inf} | \
+            {self.info(b)["chave"] for b in e["bans_inim"] + e["bans_aliados"]}
+        adc = next((i for i in ali_inf if i["chave"] in self.perfis), None)
+        res = []
+        for chave in cand:
+            cid = por_nome.get(chave)
+            if not cid or chave in indisp:
+                continue
+            i = self.info(cid)
+            pts, mot = 0.0, []
+            v, d = hist.get(chave, (0, 0))
+            if v + d:
+                pts += max(-3.0, min(3.0, ((v + 5) / (v + d + 10) - 0.5) * 15)) + min(1.5, (v + d) / 20)
+                if v + d >= 4 and v / (v + d) >= 0.55:
+                    mot.append(f"você tem {round(100 * v / (v + d))}% de vitória de {i['nome']} nessa rota")
+            if ali["AP"] >= 3 and i["dano"] == "AD":
+                pts += 2
+                mot.append("seu time precisa de dano físico")
+            elif ali["AD"] >= 3 and i["dano"] in ("AP", "MISTO"):
+                pts += 2
+                mot.append("seu time precisa de dano mágico")
+            if len(ali_inf) >= 2 and ali["tanque"] == 0 and "tanque" in i["grupos"] and pos != "middle":
+                pts += 2
+                mot.append("o time não tem frontline")
+            if len(ali_inf) >= 2 and ali["engage"] == 0 and "engage" in i["grupos"]:
+                pts += 1.5
+                mot.append("falta iniciação")
+            if pos == "utility" and adc and chave in {norm(x) for x in self.perfis[adc["chave"]].get("suportes", "").split(",")}:
+                pts += 2.5
+                mot.append(f"combina com {cm.art(adc['nome'], 'o')} {adc['nome']}")
+            if ini["mergulho"] >= 2 and "encantador" in i["grupos"] and pos == "utility":
+                pts += 1.5
+                mot.append("protege contra os assassinos deles")
+            res.append((pts, chave, mot or ["simples e forte pra essa rota"]))
+        res.sort(key=lambda r: -r[0])
+        if not res:
+            return
+        melhor, vice = res[0], (res[1] if len(res) > 1 else None)
+        unica = not vice or melhor[0] - vice[0] >= 3
+        opcoes = [melhor] if unica else [melhor, vice]
+        linhas = [f"{self._nome_base(r[1])} — {' e '.join(r[2][:2])[0].upper() + ' e '.join(r[2][:2])[1:]}."
+                  for r in opcoes]
+        out["secoes"].append((("Sua escolha" if unica else "Suas opções") + f" de {rota} — clique pra escolher", linhas))
+        out["sugerido"] = melhor[1]
+        if self.escolha_tela in {r[1] for r in res}:   # clicou numa opção na tela: o hover automático usa ela
+            out["sugerido"] = self.escolha_tela
+        out["opcoes"] = [r[1] for r in opcoes]
+        if e["fase"] in ("BAN_PICK", "PLANNING") and (ali_inf or ini_inf or e["minha_acao"] == "pick"):
+            n1 = self._nome_base(melhor[1])
+            frase = (fala_estilo(self.cfg, "pick_forte", n=n1) if unica else
+                     fala_estilo(self.cfg, "duas", n1=n1, n2=self._nome_base(vice[1]))) + ": " + melhor[2][0]
+            out["falas"].append(("pick", frase, "-".join(out["opcoes"])))
 
     def nome_item(self, iid):
         try:
@@ -2705,8 +2835,8 @@ class Janela:
         abas = tk.Frame(self.root, bg="#161c25")
         abas.pack(fill="x")
         self.botoes_aba = {}
-        for nome in ("Agora", "Histórico", "Partidas"):
-            b = tk.Button(abas, text=nome, command=lambda n=nome: self.trocar_aba(n), bd=0, padx=10, pady=2,
+        for nome in ("Agora", "Histórico", "Partidas", "Configurações"):
+            b = tk.Button(abas, text=nome, command=lambda n=nome: self.trocar_aba(n), bd=0, padx=8, pady=2,
                           font=("Segoe UI", 9), bg="#161c25", fg="#8a96a6", activebackground="#222b38",
                           activeforeground="#e8c96b")
             b.pack(side="left")
@@ -2745,6 +2875,7 @@ class Janela:
         self.pedido_historico = threading.Event()        # botão "Analisar agora" -> trabalhador
         self.pedido_det = queue.Queue()                   # botão "Análise detalhada" -> trabalhador (id da partida)
         self.nome_campeao = lambda chave: chave           # 'kogmaw' -> "Kog'Maw" (o main troca)
+        self.cfg = {}                                     # o mesmo config do trabalhador (o main liga)
         self.clicado = None                               # opção de pick clicada na tela
         self.pedido_escolha = queue.Queue()               # clique numa opção -> trabalhador
         self.runa_clicada = None                          # página de runa clicada (exportada)
@@ -2767,6 +2898,9 @@ class Janela:
         self.btn_pasta.config(text="Abrir pasta")
         if nome == "Agora":
             self._desenhar(*self.agora)
+            return
+        if nome == "Configurações":
+            self._desenhar_config()
             return
         self.acoes.pack(fill="x", padx=8, pady=(4, 0), before=self.txt)
         if nome == "Histórico":
@@ -3029,6 +3163,89 @@ class Janela:
                 self.txt.insert("end", "• " + str(l) + "\n")
         self.txt.config(state="disabled")
 
+    # ---------------------------------------------------------------- aba Configurações
+    # (texto, chave do config.json, valores: bool = caixinha; lista de (valor, rótulo) = opções; padrão)
+    CONFIGS = [
+        ("Seleção de campeões", None, None, None),
+        ("Aceitar a partida sozinho", "auto_aceitar", True, False),
+        ("Banir sozinho (deixa o ban sugerido em hover)", "auto_ban", ("hover", "desligado"), "desligado"),
+        ("Escolher o campeão sozinho (deixa em hover)", "auto_escolher", ("hover", "desligado"), "desligado"),
+        ("Confirmar o ban e o pick sozinho", "auto_travar",
+         [("nunca", "Não, eu confirmo"), ("fim_do_tempo", "Nos últimos 4 segundos (sem dodge)"),
+          ("na_hora", "Na hora (pra deixar o PC sozinho)")], "nunca"),
+        ("Sugestões em todas as rotas (não só ADC)", "todas_as_rotas", True, True),
+        ("Runas e feitiços", None, None, None),
+        ("Exportar as runas", "runas_auto",
+         [("clique", "Só quando eu clicar"), ("todos", "Sozinho quando todos escolherem"),
+          ("travar", "Sozinho quando eu travar"), ("desligado", "Desligado (não mostra)")], "clique"),
+        ("Trocar os feitiços junto com as runas", "feiticos_auto", True, True),
+        ("Feitiço padrão (quando o jogo não pede outro)", "feitico_padrao",
+         [("curar", "Curar"), ("barreira", "Barreira")], "curar"),
+        ("Voz", None, None, None),
+        ("Falar durante a partida", "voz_em_jogo", True, True),
+        ("Voz muda de tom com o jogo (calma / provocante)", "voz_dinamica", True, True),
+        ("Avisos de ouro (\"já pode fechar...\")", "avisos_ouro", True, True),
+    ]
+
+    def _desenhar_config(self):
+        tk = self.tk
+        self.exibido = ("Configurações", [])
+        self.fase.config(text="Configurações — marque o que ele faz sozinho")
+        self.txt.config(state="normal")
+        self.txt.delete("1.0", "end")
+        for b in getattr(self, "botoes_opcao", []):
+            try:
+                b.destroy()
+            except Exception:
+                pass
+        self.botoes_opcao = []
+        cfg = self.cfg
+        estilo = dict(bg="#11151c", fg="#dfe6ee", activebackground="#11151c", activeforeground="#e8c96b",
+                      selectcolor="#1f2836", anchor="w", font=("Segoe UI", 9), bd=0, highlightthickness=0)
+        for texto, chave, valores, padrao in self.CONFIGS:
+            if chave is None:
+                self.txt.insert("end", texto + "\n", "h")
+                continue
+            if isinstance(valores, list):      # opções
+                self.txt.insert("end", "  " + texto + ":\n")
+                var = tk.StringVar(value=str(cfg.get(chave, padrao)))
+                for val, rot in valores:
+                    w = tk.Radiobutton(self.txt, text=rot, value=val, variable=var,
+                                       command=lambda c=chave, v=var: self._mudar(c, v.get()), **estilo)
+                    self.botoes_opcao.append(w)
+                    self.txt.insert("end", "    ")
+                    self.txt.window_create("end", window=w)
+                    self.txt.insert("end", "\n")
+            else:                              # caixinha (bool ou par ligado/desligado)
+                if valores is True:
+                    ligado = bool(cfg.get(chave, padrao))
+                else:
+                    ligado = cfg.get(chave, padrao) == valores[0]
+                var = tk.BooleanVar(value=ligado)
+                w = tk.Checkbutton(self.txt, text=texto, variable=var, **estilo,
+                                   command=lambda c=chave, v=var, vs=valores:
+                                   self._mudar(c, v.get() if vs is True else (vs[0] if v.get() else vs[1])))
+                self.botoes_opcao.append(w)
+                self.txt.insert("end", "  ")
+                self.txt.window_create("end", window=w)
+                self.txt.insert("end", "\n")
+        self.txt.insert("end", "\nSalvo no config.json na hora. Confirmar ban/pick sozinho age por você na seleção: "
+                               "se você não estiver no PC quando a partida começar, conta como AFK.\n")
+        self.txt.config(state="disabled")
+
+    def _mudar(self, chave, valor):
+        """Mudou uma configuração: vale na hora (o trabalhador lê o mesmo config) e salva no config.json."""
+        self.cfg[chave] = valor
+        if chave == "voz_dinamica":
+            self.voz.dinamica = bool(valor)
+        try:
+            caminho = os.path.join(PASTA, "config.json")
+            with open(caminho + ".novo", "w", encoding="utf-8") as f:
+                json.dump(self.cfg, f, ensure_ascii=False, indent=1)
+            os.replace(caminho + ".novo", caminho)
+        except Exception as e:
+            print("Não consegui salvar o config.json:", e)
+
     def exportar_runa(self, idx):
         """Clique numa página de runa: o trabalhador exporta pro client (runas + feitiços)."""
         self.runa_clicada = idx
@@ -3144,6 +3361,9 @@ def trabalhador(args, cfg, regras, saida, voz):
     hist_feito, hist_rel = False, None   # análise do histórico de partidas (coach.analisar_historico)
     while True:
         try:
+            # o que a aba Configurações muda vale na hora
+            voz_em_jogo = cfg.get("voz_em_jogo", True)
+            avisos_ouro = cfg.get("avisos_ouro", True)
             if not conectado:
                 conectado = fonte.conectar()
                 if not conectado:
@@ -3479,6 +3699,7 @@ def main():
         jan.pedido_det = args.pedido_det
         jan.pedido_escolha = args.escolha
         jan.pedido_runa = args.runa
+        jan.cfg = cfg
         nomes_champ = {norm(k): k for k in (regras.get("perfis") or {})}
         jan.nome_campeao = lambda chave: nomes_champ.get(chave, str(chave).title())
         ultimo = [None]

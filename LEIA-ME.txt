@@ -34,6 +34,14 @@ O QUE ELE FAZ
   inteiro (os 2 mais perigosos são falados), sem dragão/Barão, sentinela ou "volta pra base". No fim, um
   resumo curto (dano, mortes e participação comparados com o seu time); não entra no histórico do coach.
   Força dos campeões em regras.json -> "meta_aram". Pra testar: python assistente_draft.py --simular --aram
+- ABA CONFIGURAÇÕES: caixinhas pra ligar/desligar o que ele faz sozinho (aceitar partida, banir, escolher,
+  confirmar ban/pick, sugestões em todas as rotas, exportar runas, trocar feitiços, feitiço padrão, voz). Salva no
+  config.json e vale na hora.
+- TODAS AS ROTAS: caiu de top, jungle, mid ou suporte? Ela sugere 1-2 campeões pela sua mão naquela rota (o que
+  você já jogou, pelo histórico do coach) e pelo que o time precisa (dano físico/mágico, frontline, iniciação; de
+  suporte, quem combina com o seu ADC). Sem histórico na rota, usa campeões simples ("pool_por_rota" no
+  config.json troca a lista, ex.: {"top": ["Garen", "Darius"]}). As runas vêm das páginas recomendadas pelo
+  próprio client pra aquele campeão e rota; clicar exporta igual.
 - AUTOMÁTICO (config.json): "auto_aceitar": true aceita a partida quando a fila acha. "auto_ban" e
   "auto_escolher": "hover" deixam o ban e o pick sugeridos em hover na sua vez (se você já deixou algo em hover,
   vale o seu). "auto_travar": "nunca" (padrão) / "fim_do_tempo" (confirma o que estiver em hover nos últimos
