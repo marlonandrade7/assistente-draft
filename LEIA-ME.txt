@@ -42,7 +42,7 @@ O QUE ELE FAZ
   FEITIÇOS: Purificar contra 3+ campeões de controle (ou 2 com suporte de engage); Barreira quando o suporte
   deles costuma ir de Incendiar (Brand, Zyra, Lux, Pyke, Leona, Nautilus...) ou contra 2+ assassinos; senão
   "feitico_padrao" ("curar" ou "barreira").
-  PorOfessor/Blitz junto: se não tiver espaço pra página nova, o assistente usa a página que o outro app criou;
+  Porofessor/Blitz junto: se não tiver espaço pra página nova, o assistente usa a página que o outro app criou;
   se o outro app trocar a página depois, ele volta a dele (2 vezes) e depois avisa pra desligar a importação
   automática de runas do outro app.
 - RUNAS E FEITIÇOS: com um campeão do seu pool em hover, clicado ou travado, a janela mostra 2-3 páginas de runa
